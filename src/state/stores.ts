@@ -509,6 +509,50 @@ export const useStore = create<Store>((set, get) => ({
     const state = get();
     const next = state.components.map((c) => ({ ...c }));
     if (!next.length) return;
+    // Aligning a selected, unconnected component should snap it to the nearest
+    // available port, using the same port geometry as placement.
+    const selected = state.selected
+      ? next.find((component) => component.id === state.selected)
+      : undefined;
+    const selectedEdges = selected ? state.connections.filter((edge) =>
+      edge.fromComponent === selected.id || edge.toComponent === selected.id
+    ) : [];
+    // A terminal outlet can be re-aligned to a different nearby pipe. Ignore
+    // its current edge while looking for a target, and exclude that old
+    // neighbor so Align does not simply recreate the same connection.
+    if (selected && (selectedEdges.length === 0 ||
+      (selected.type === "tap" && selectedEdges.length === 1))) {
+      const oldNeighborIds = new Set(selectedEdges.map((edge) =>
+        edge.fromComponent === selected.id ? edge.toComponent : edge.fromComponent
+      ));
+      const remainingConnections = state.connections.filter((edge) =>
+        !selectedEdges.includes(edge)
+      );
+      const snap = snapPlacement(
+        selected.type,
+        selected.position,
+        selected.rotation3 ?? [0, selected.rotation, 0],
+        next.filter((component) => component.id !== selected.id && !oldNeighborIds.has(component.id)),
+        remainingConnections,
+        Number.POSITIVE_INFINITY,
+      );
+      if (snap.connection) {
+        selected.position = snap.position;
+        const connection: Connection = { ...snap.connection, id: id(), toComponent: selected.id };
+        set({
+          components: next,
+          connections: [...remainingConnections, connection],
+        });
+        if (state.projectId) {
+          void Promise.all([
+            projectApi.updateComponent(state.projectId, selected),
+            ...selectedEdges.map((edge) => projectApi.deleteConnection(state.projectId!, edge.id)),
+            projectApi.addConnection(state.projectId, connection),
+          ]).catch((error) => syncError(set, error));
+        }
+        return;
+      }
+    }
     const byId = new Map(next.map((c) => [c.id, c]));
     const adjacency = new Map(
       next.map((c) => [c.id, [] as typeof state.connections]),
@@ -572,28 +616,79 @@ export const useStore = create<Store>((set, get) => ({
     const state = get();
     const left = state.components.find((c) => c.id === a),
       right = state.components.find((c) => c.id === b);
-    if (
-      !left || !right ||
-      state.connections.some((c) =>
-        c.fromComponent === a && c.toComponent === b ||
-        c.fromComponent === b && c.toComponent === a
-      )
-    ) return;
+    if (!left || !right || state.connections.some((c) =>
+      (c.fromComponent === a && c.toComponent === b) ||
+      (c.fromComponent === b && c.toComponent === a)
+    )) return;
+    const occupied = new Set<string>();
+    state.connections.forEach((edge) => {
+      occupied.add(`${edge.fromComponent}:${edge.fromPort}`);
+      occupied.add(`${edge.toComponent}:${edge.toPort}`);
+    });
+    const freePorts = (component: ComponentEntity) => component.ports.filter(
+      (port) => !occupied.has(`${component.id}:${port.id}`),
+    );
+    const leftPorts = freePorts(left), rightPorts = freePorts(right);
+    if (!leftPorts.length || !rightPorts.length) return;
+
+    // When one endpoint is a newly placed, unconnected component, move it so
+    // its chosen port meets the existing endpoint. Its other port stays free
+    // for the rest of the network to attach to.
+    const leftHasEdges = state.connections.some((edge) =>
+      edge.fromComponent === a || edge.toComponent === a
+    );
+    const rightHasEdges = state.connections.some((edge) =>
+      edge.fromComponent === b || edge.toComponent === b
+    );
+    const moveRight = !rightHasEdges;
+    const moveLeft = !leftHasEdges && rightHasEdges;
+    const worldPort = (component: ComponentEntity, port: typeof leftPorts[number]) =>
+      new THREE.Vector3(...component.position).add(
+        new THREE.Vector3(...port.position).applyEuler(
+          new THREE.Euler(...(component.rotation3 ?? [0, component.rotation, 0])),
+        ),
+      );
+    let best: { leftPort: typeof leftPorts[number]; rightPort: typeof rightPorts[number]; distance: number } | undefined;
+    for (const leftPort of leftPorts) for (const rightPort of rightPorts) {
+      const distance = worldPort(left, leftPort).distanceTo(worldPort(right, rightPort));
+      if (!best || distance < best.distance) best = { leftPort, rightPort, distance };
+    }
+    if (!best) return;
+    let moved: ComponentEntity | undefined;
+    if (moveRight) {
+      const position = worldPort(left, best.leftPort).sub(
+        new THREE.Vector3(...best.rightPort.position).applyEuler(
+          new THREE.Euler(...(right.rotation3 ?? [0, right.rotation, 0])),
+        ),
+      );
+      moved = { ...right, position: [position.x, position.y, position.z] };
+    } else if (moveLeft) {
+      const position = worldPort(right, best.rightPort).sub(
+        new THREE.Vector3(...best.leftPort.position).applyEuler(
+          new THREE.Euler(...(left.rotation3 ?? [0, left.rotation, 0])),
+        ),
+      );
+      moved = { ...left, position: [position.x, position.y, position.z] };
+    }
     const connection = {
       id: id(),
       fromComponent: a,
-      fromPort: left.ports[left.ports.length - 1]?.id ?? "outlet",
+      fromPort: best.leftPort.id,
       toComponent: b,
-      toPort: right.ports[0]?.id ?? "inlet",
+      toPort: best.rightPort.id,
     };
     set((s) => ({
+      components: moved
+        ? s.components.map((component) => component.id === moved!.id ? moved! : component)
+        : s.components,
       connections: [...s.connections, connection],
       connectionMode: false,
     }));
     if (state.projectId) {
-      void projectApi.addConnection(state.projectId, connection).catch(
-        (error) => syncError(set, error),
-      );
+      void Promise.all([
+        projectApi.addConnection(state.projectId, connection),
+        moved ? projectApi.updateComponent(state.projectId, moved) : undefined,
+      ]).catch((error) => syncError(set, error));
     }
   },
   disconnect: (a, b) => {

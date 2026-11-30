@@ -97,17 +97,20 @@ function ComponentMesh(
   );
   const down = (e: ThreeEvent<PointerEvent>) => {
     if (ghost) return;
-    e.stopPropagation();
     if (connectionMode) {
+      e.stopPropagation();
       const first = useStore.getState().selected;
       if (first) connect(first, c.id);
       else setSelected(c.id);
       return;
     }
     if (placing) {
+      // A click on an existing component should not place through it.
+      e.stopPropagation();
       setSelected(c.id);
       return;
     }
+    // Let the containing scene group start the drag for selected components.
     setSelected(c.id);
   };
   return (
