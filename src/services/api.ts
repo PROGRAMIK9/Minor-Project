@@ -1,9 +1,10 @@
 import type { ComponentEntity, Connection } from '../domain/types';
 import type { Diagnostic } from '../domain/simulation';
 
-const baseUrl = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/$/, '');
+const baseUrl = (import.meta.env.VITE_API_URL ?? `${window.location.protocol}//${window.location.hostname}:8000`).replace(/\/$/, '');
 const socketUrl = baseUrl.replace(/^http/, 'ws');
 let socket: WebSocket | null = null;
+const seedsInProgress = new Map<string, Promise<void>>();
 
 type ApiComponent = Omit<ComponentEntity, 'maxPressure' | 'pressureLoss' | 'flowResistance' | 'pressure' | 'flow' | 'status'> & {
   max_pressure: number; pressure_loss: number; flow_resistance: number;
@@ -61,9 +62,33 @@ export const projectApi = {
     if (projects.length) return request<ApiProject>(`/projects/${projects[0].id}`);
     return request<ApiProject>('/projects', { method: 'POST', body: JSON.stringify({ name: 'Untitled system' }) });
   },
-  async seed(projectId: string, components: ComponentEntity[], connections: Connection[]) {
-    await Promise.all(components.map(component => request(`/projects/${projectId}/components`, { method: 'POST', body: JSON.stringify(toApi(component)) })));
-    await Promise.all(connections.map(connection => request(`/projects/${projectId}/connections`, { method: 'POST', body: JSON.stringify(toApiConnection(connection)) })));
+  seed(projectId: string, components: ComponentEntity[], connections: Connection[]) {
+    const inProgress = seedsInProgress.get(projectId);
+    if (inProgress) return inProgress;
+
+    const task = (async () => {
+      // Component IDs are globally unique in the current database schema, so
+      // namespace the starter IDs by project before persisting them.
+      const componentIds = new Map(components.map(component => [
+        component.id,
+        `${projectId}:${component.id}`,
+      ]));
+      await Promise.all(components.map(component => request(`/projects/${projectId}/components`, {
+        method: 'POST',
+        body: JSON.stringify(toApi({ ...component, id: componentIds.get(component.id)! })),
+      })));
+      await Promise.all(connections.map(connection => request(`/projects/${projectId}/connections`, {
+        method: 'POST',
+        body: JSON.stringify(toApiConnection({
+          ...connection,
+          id: `${projectId}:${connection.id}`,
+          fromComponent: componentIds.get(connection.fromComponent) ?? connection.fromComponent,
+          toComponent: componentIds.get(connection.toComponent) ?? connection.toComponent,
+        })),
+      })));
+    })().finally(() => seedsInProgress.delete(projectId));
+    seedsInProgress.set(projectId, task);
+    return task;
   },
   async simulate(projectId: string, pressure: number) {
     const result = await request<ApiSimulation>(`/projects/${projectId}/simulate`, { method: 'POST', body: JSON.stringify({ source_pressure: pressure }) });

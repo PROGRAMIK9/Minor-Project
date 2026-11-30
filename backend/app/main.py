@@ -56,8 +56,19 @@ def update_project(project_id: str, payload: ProjectUpdate, db: Session=Depends(
 @app.post('/projects/{project_id}/components')
 async def add_component(project_id: str, payload: ComponentCreate, db: Session=Depends(db_session)):
     if not db.get(models.Project,project_id): raise HTTPException(404,'Project not found')
-    c=models.ProjectComponent(project_id=project_id, **payload.model_dump(exclude={'id'}));
-    if payload.id: c.id=payload.id
+    # Seeding is retried on startup and after reset. Fixed starter IDs must be
+    # safe to submit more than once, otherwise concurrent startup calls produce
+    # a primary-key violation and leave the browser reporting a misleading CORS error.
+    c = db.get(models.ProjectComponent, payload.id) if payload.id else None
+    if c and c.project_id != project_id:
+        raise HTTPException(409, 'Component ID already belongs to another project')
+    values = payload.model_dump(exclude={'id'})
+    if c:
+        for key, value in values.items():
+            setattr(c, key, value)
+    else:
+        c=models.ProjectComponent(project_id=project_id, **values)
+        if payload.id: c.id=payload.id
     db.add(c); db.commit(); db.refresh(c); await publish(project_id, {'version':1,'type':'component_added','project_id':project_id,'payload':as_component(c)}); return as_component(c)
 
 @app.put('/projects/{project_id}/components/{component_id}')
@@ -76,7 +87,17 @@ async def delete_component(project_id: str, component_id: str, db: Session=Depen
 @app.post('/projects/{project_id}/connections')
 async def add_connection(project_id: str, payload: dict, db: Session=Depends(db_session)):
     if not db.get(models.Project,project_id): raise HTTPException(404,'Project not found')
-    c=models.Connection(project_id=project_id, **payload); db.add(c); db.commit(); await publish(project_id, {'version':1,'type':'connection_created','project_id':project_id,'payload':payload}); return {'id':c.id,**payload}
+    connection_id = payload.get('id')
+    c = db.get(models.Connection, connection_id) if connection_id else None
+    if c and c.project_id != project_id:
+        raise HTTPException(409, 'Connection ID already belongs to another project')
+    values = {key: value for key, value in payload.items() if key != 'id'}
+    if c:
+        for key, value in values.items(): setattr(c, key, value)
+    else:
+        c=models.Connection(project_id=project_id, **values)
+        if connection_id: c.id=connection_id
+    db.add(c); db.commit(); await publish(project_id, {'version':1,'type':'connection_created','project_id':project_id,'payload':payload}); return {'id':c.id,**values}
 
 @app.delete('/projects/{project_id}/connections/{connection_id}')
 async def delete_connection(project_id: str, connection_id: str, db: Session=Depends(db_session)):
