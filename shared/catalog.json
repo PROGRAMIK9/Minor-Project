@@ -196,78 +196,85 @@
       "name": "PVC",
       "color": "#dfe6e3",
       "metalness": 0,
-      "roughness": 1.5e-06,
+      "roughness": 0.55,
       "opacity": 1,
       "basePressure": 70,
       "hazenWilliamsC": 150,
       "family": "plastic",
-      "modulusGPa": 3.0
+      "modulusGPa": 3.0,
+      "absoluteRoughness": 1.5e-06
     },
     {
       "name": "Copper",
       "color": "#c27a4e",
       "metalness": 0.95,
-      "roughness": 1.5e-06,
+      "roughness": 0.28,
       "opacity": 1,
       "basePressure": 200,
       "hazenWilliamsC": 140,
       "family": "copper",
-      "modulusGPa": 117
+      "modulusGPa": 117,
+      "absoluteRoughness": 1.5e-06
     },
     {
       "name": "Brass",
       "color": "#d9b25a",
       "metalness": 0.9,
-      "roughness": 1.5e-06,
+      "roughness": 0.3,
       "opacity": 1,
       "basePressure": 150,
       "hazenWilliamsC": 130,
       "family": "copper",
-      "modulusGPa": 100
+      "modulusGPa": 100,
+      "absoluteRoughness": 1.5e-06
     },
     {
       "name": "Steel",
       "color": "#9aa7ab",
       "metalness": 0.85,
-      "roughness": 4.5e-05,
+      "roughness": 0.38,
       "opacity": 1,
       "basePressure": 300,
       "hazenWilliamsC": 120,
       "family": "steel",
-      "modulusGPa": 200
+      "modulusGPa": 200,
+      "absoluteRoughness": 4.5e-05
     },
     {
       "name": "Chrome",
       "color": "#e9f0f2",
       "metalness": 1,
-      "roughness": 1.5e-06,
+      "roughness": 0.08,
       "opacity": 1,
       "basePressure": 120,
       "hazenWilliamsC": 130,
       "family": "copper",
-      "modulusGPa": 100
+      "modulusGPa": 100,
+      "absoluteRoughness": 1.5e-06
     },
     {
       "name": "Cast iron",
       "color": "#4b4f52",
       "metalness": 0.6,
-      "roughness": 0.00026,
+      "roughness": 0.75,
       "opacity": 1,
       "basePressure": 250,
       "hazenWilliamsC": 100,
       "family": "steel",
-      "modulusGPa": 100
+      "modulusGPa": 100,
+      "absoluteRoughness": 0.00026
     },
     {
       "name": "Glass",
       "color": "#bfe8f2",
       "metalness": 0,
-      "roughness": 1.5e-06,
+      "roughness": 0.05,
       "opacity": 0.42,
       "basePressure": 30,
       "hazenWilliamsC": 140,
       "family": "plastic",
-      "modulusGPa": 65
+      "modulusGPa": 65,
+      "absoluteRoughness": 1.5e-06
     }
   ],
   "sizes": [

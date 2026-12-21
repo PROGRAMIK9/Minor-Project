@@ -17,3 +17,11 @@ def test_default_pressure_loss_matches_the_paper():
 def test_unknown_material_falls_back_to_the_first():
     assert catalog.material('unobtainium')['name'] == catalog.load()['materials'][0]['name']
     assert catalog.material('cast IRON')['hazenWilliamsC'] == 100
+
+
+def test_material_look_and_hydraulic_roughness_stay_separate():
+    """`roughness` is the renderer's 0-1 PBR value; `absoluteRoughness` is the pipe wall's, in metres."""
+    from app.catalog import load
+    for m in load()['materials']:
+        assert .01 <= m['roughness'] <= 1, m['name']
+        assert 0 < m['absoluteRoughness'] < 1e-3, m['name']

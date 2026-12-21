@@ -188,7 +188,7 @@ def build(components: list[dict], connections: list[dict], source_pressure: floa
         props = (catalog.part(c['type']) or {}).get('properties', {})
         ports = c.get('ports', [])
         bore = inner_diameter(material, c.get('diameter'))
-        roughness = float(catalog.material(material).get('roughness', 1.5e-6))
+        roughness = float(catalog.material(material).get('absoluteRoughness', 1.5e-6))
         if c['type'] == 'tank':
             if c['id'] not in net.reachable:
                 continue
