@@ -3,6 +3,10 @@
 Versions: 0.x = drafts · 1.0.0 = first submission · next major = post-review revision / camera-ready.
 Each version's sources (and PDF, when one was exported) are frozen in `releases/vX.Y.Z/`.
 
+## v0.4.2 · 2026-12-21 · draft
+
+- Drop the Dr. title from the author line
+
 ## v0.4.1 · 2026-12-21 · draft
 
 - Add Saravanan C as co-author
