@@ -3,6 +3,13 @@
 Versions: 0.x = drafts · 1.0.0 = first submission · next major = post-review revision / camera-ready.
 Each version's sources (and PDF, when one was exported) are frozen in `releases/vX.Y.Z/`.
 
+## v0.5.0 · 2026-12-21 · draft
+
+- Renamed from docs/paper (tags paper/v*): now the PipeLab paper, the web twin only
+- Title: PipeLab: A Multi-Client Web3D Digital Twin for Fluid Networks
+- XR removed: AR guide dropped from Fig. 1
+- the system is called PipeLab throughout
+
 ## v0.4.2 · 2026-12-21 · draft
 
 - Drop the Dr. title from the author line

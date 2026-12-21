@@ -1,0 +1,270 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1010" viewBox="0 0 1800 1010" font-family="DejaVu Sans, Arial, sans-serif">
+  <defs>
+    <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <path d="M20 0H0V20" fill="none" stroke="#e3ded2" stroke-width="1"/>
+    </pattern>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#222"/>
+    </marker>
+    <marker id="arrB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#2b7bd6"/>
+    </marker>
+    <!-- parts -->
+    <g id="tank">
+      <rect x="-30" y="-50" width="60" height="100" rx="10" fill="#cfd6dd" stroke="#222" stroke-width="2.5"/>
+      <path d="M-30 -30H30M-30 30H30" stroke="#222" stroke-width="1.5" opacity=".5"/>
+      <circle cx="0" cy="-68" r="13" fill="#fff" stroke="#222" stroke-width="2.5"/>
+      <path d="M0 -68L7 -75" stroke="#d63b2b" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M0 -55V-50" stroke="#222" stroke-width="2.5"/>
+      <path d="M-22 50V62M22 50V62" stroke="#222" stroke-width="3"/>
+    </g>
+    <g id="valve">
+      <rect x="-18" y="-13" width="36" height="26" rx="4" fill="#e0b13a" stroke="#222" stroke-width="2.5"/>
+      <path d="M0 -13V-26" stroke="#222" stroke-width="3"/>
+      <rect x="-18" y="-32" width="36" height="8" rx="3" fill="#d63b2b" stroke="#222" stroke-width="2"/>
+    </g>
+    <g id="tap">
+      <rect x="-14" y="-14" width="28" height="28" rx="4" fill="#cfd6dd" stroke="#222" stroke-width="2.5"/>
+      <path d="M14 -4H34Q42 -4 42 6V16" fill="none" stroke="#222" stroke-width="9" stroke-linecap="round"/>
+      <path d="M14 -4H34Q42 -4 42 6V16" fill="none" stroke="#cfd6dd" stroke-width="5" stroke-linecap="round"/>
+      <path d="M0 -14V-24M-10 -24H10" stroke="#222" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <g id="cursor">
+      <path d="M0 0L0 22L6 16L11 27L15 25L10 15L18 15Z" fill="#fff" stroke="#222" stroke-width="2" stroke-linejoin="round"/>
+    </g>
+  </defs>
+
+  <style>
+    .pipe { stroke: #222; stroke-width: 14; stroke-linecap: butt; fill: none; }
+    .pipeIn { stroke: #f0f0f0; stroke-width: 9; fill: none; }
+    .flow { stroke: #2b7bd6; stroke-width: 9; fill: none; stroke-dasharray: 10 8; }
+    .cap { font-size: 15px; fill: #333; }
+    .capT { font-size: 19px; font-weight: bold; fill: #111; }
+    .lbl { font-size: 13px; fill: #333; }
+    .mono { font-family: DejaVu Sans Mono, monospace; font-size: 12px; fill: #333; }
+    .frame { fill: #fff; stroke: #111; stroke-width: 3; }
+  </style>
+
+  <rect width="1800" height="1010" fill="#f5f1e8"/>
+
+  <!-- header -->
+  <text x="60" y="68" font-size="38" font-weight="bold" fill="#111">PipeLab — Storyboard</text>
+  <text x="60" y="100" font-size="18" fill="#555">From an empty scene to a shared digital twin, in six frames</text>
+  <text x="1740" y="68" font-size="16" fill="#777" text-anchor="end">SpatialTwin-IoT · Minor Project</text>
+  <text x="1740" y="94" font-size="14" fill="#999" text-anchor="end">scene v1 · draft</text>
+
+  <!-- ================= PANEL 1: BUILD ================= -->
+  <g transform="translate(60,130)">
+    <rect class="frame" width="540" height="300"/>
+    <rect x="1.5" y="1.5" width="537" height="297" fill="url(#grid)"/>
+    <!-- browser chrome -->
+    <rect x="1.5" y="1.5" width="537" height="26" fill="#2a2d33"/>
+    <circle cx="18" cy="14" r="5" fill="#ff5f57"/><circle cx="34" cy="14" r="5" fill="#febc2e"/><circle cx="50" cy="14" r="5" fill="#28c840"/>
+    <text x="270" y="19" class="mono" fill="#bbb" text-anchor="middle" style="fill:#bbb">localhost:5173</text>
+    <!-- inventory -->
+    <rect x="432" y="42" width="98" height="244" rx="6" fill="#fff" stroke="#222" stroke-width="2"/>
+    <text x="483" y="62" class="lbl" text-anchor="middle" font-weight="bold">Inventory</text>
+    <g class="lbl">
+      <rect x="452" y="74" width="62" height="28" rx="4" fill="#eee" stroke="#999"/><text x="460" y="93">1 Tank</text>
+      <rect x="452" y="108" width="62" height="28" rx="4" fill="#eee" stroke="#999"/><text x="460" y="127">2 Pipe</text>
+      <rect x="452" y="142" width="62" height="28" rx="4" fill="#ffe7a6" stroke="#222" stroke-width="2"/><text x="460" y="161" font-weight="bold">3 Valve</text>
+      <rect x="452" y="176" width="62" height="28" rx="4" fill="#eee" stroke="#999"/><text x="460" y="195">4 Elbow</text>
+      <rect x="452" y="210" width="62" height="28" rx="4" fill="#eee" stroke="#999"/><text x="460" y="229">5 Tee</text>
+      <rect x="452" y="244" width="62" height="28" rx="4" fill="#eee" stroke="#999"/><text x="460" y="263">6 Tap</text>
+    </g>
+    <!-- scene -->
+    <use href="#tank" x="80" y="190"/>
+    <path class="pipe" d="M110 210H250"/><path class="pipeIn" d="M110 210H249"/>
+    <circle cx="258" cy="210" r="16" fill="none" stroke="#2b7bd6" stroke-width="2.5" stroke-dasharray="5 4"/>
+    <circle cx="258" cy="210" r="4" fill="#2b7bd6"/>
+    <text x="258" y="246" class="lbl" text-anchor="middle" fill="#2b7bd6" style="fill:#2b7bd6">free port</text>
+    <!-- ghost valve being dragged -->
+    <g opacity=".55"><use href="#valve" x="345" y="125"/></g>
+    <path d="M330 145Q300 185 272 200" fill="none" stroke="#222" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arr)"/>
+    <use href="#cursor" x="352" y="128"/>
+    <text x="310" y="78" font-size="22" font-weight="bold" fill="#2b7bd6" transform="rotate(-6 310 78)">*snap*</text>
+  </g>
+  <g transform="translate(60,450)">
+    <circle cx="16" cy="12" r="16" fill="#111"/><text x="16" y="18" font-size="17" font-weight="bold" fill="#fff" text-anchor="middle">1</text>
+    <text x="42" y="19" class="capT">Build</text>
+    <text x="0" y="50" class="cap"><tspan x="0">Pick a part from the inventory (or press 1–6) and click the</tspan><tspan x="0" dy="21">scene. It snaps onto the nearest free port.</tspan></text>
+  </g>
+
+  <!-- ================= PANEL 2: SIMULATE ================= -->
+  <g transform="translate(630,130)">
+    <rect class="frame" width="540" height="300"/>
+    <rect x="1.5" y="1.5" width="537" height="297" fill="url(#grid)"/>
+    <!-- run button -->
+    <rect x="370" y="20" width="150" height="38" rx="8" fill="#2b7bd6" stroke="#222" stroke-width="2.5"/>
+    <text x="445" y="45" font-size="15" font-weight="bold" fill="#fff" text-anchor="middle">▶ Run simulation</text>
+    <use href="#cursor" x="500" y="50"/>
+    <path d="M430 70l-6 10M455 72v12M480 70l6 10" stroke="#222" stroke-width="2.5" stroke-linecap="round"/>
+    <!-- network -->
+    <use href="#tank" x="60" y="190"/>
+    <path class="pipe" d="M90 210H200"/><path class="flow" d="M90 210H200"/>
+    <use href="#valve" x="218" y="210"/>
+    <path class="pipe" d="M236 210H380"/><path class="flow" d="M236 210H380"/>
+    <use href="#tap" x="394" y="210"/>
+    <path d="M436 232v14M436 254v10" stroke="#2b7bd6" stroke-width="4" stroke-linecap="round"/>
+    <!-- pressure tags -->
+    <g class="mono">
+      <rect x="96" y="104" width="76" height="22" rx="4" fill="#fff" stroke="#222"/><text x="134" y="120" text-anchor="middle">3.0 bar</text>
+      <rect x="180" y="150" width="76" height="22" rx="4" fill="#fff" stroke="#222"/><text x="218" y="166" text-anchor="middle">2.7 bar</text>
+      <rect x="356" y="150" width="76" height="22" rx="4" fill="#fff" stroke="#222"/><text x="394" y="166" text-anchor="middle">2.4 bar</text>
+    </g>
+    <path d="M150 240h60" stroke="#2b7bd6" stroke-width="2.5" marker-end="url(#arrB)"/>
+    <path d="M300 240h60" stroke="#2b7bd6" stroke-width="2.5" marker-end="url(#arrB)"/>
+    <text x="270" y="280" class="lbl" text-anchor="middle">least-loss path · each part subtracts its pressure_loss</text>
+  </g>
+  <g transform="translate(630,450)">
+    <circle cx="16" cy="12" r="16" fill="#111"/><text x="16" y="18" font-size="17" font-weight="bold" fill="#fff" text-anchor="middle">2</text>
+    <text x="42" y="19" class="capT">Simulate</text>
+    <text x="0" y="50" class="cap"><tspan x="0">Hit Run. The API walks the graph, and water flows through</tspan><tspan x="0" dy="21">the scene with pressure dropping part by part.</tspan></text>
+  </g>
+
+  <!-- ================= PANEL 3: LEAK ================= -->
+  <g transform="translate(1200,130)">
+    <rect class="frame" width="540" height="300"/>
+    <rect x="1.5" y="1.5" width="537" height="297" fill="#fff4f2"/>
+    <!-- close-up pipes with gap -->
+    <path d="M20 175H230" stroke="#222" stroke-width="44" fill="none"/>
+    <path d="M20 175H227" stroke="#cfd6dd" stroke-width="36" fill="none"/>
+    <rect x="200" y="148" width="34" height="54" rx="4" fill="#bfc7cf" stroke="#222" stroke-width="3"/>
+    <path d="M322 175H530" stroke="#222" stroke-width="44" fill="none" transform="rotate(5 322 175)"/>
+    <path d="M325 175H530" stroke="#cfd6dd" stroke-width="36" fill="none" transform="rotate(5 322 175)"/>
+    <rect x="318" y="148" width="34" height="54" rx="4" fill="#bfc7cf" stroke="#222" stroke-width="3" transform="rotate(5 322 175)"/>
+    <!-- spray -->
+    <g fill="#2b7bd6">
+      <path d="M262 160Q252 120 232 92" stroke="#2b7bd6" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <path d="M276 156Q278 110 290 76" stroke="#2b7bd6" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <path d="M290 160Q310 124 340 104" stroke="#2b7bd6" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <path d="M262 196Q254 216 244 232" stroke="#2b7bd6" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <path d="M292 196Q302 214 316 228" stroke="#2b7bd6" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <circle cx="222" cy="80" r="5"/><circle cx="296" cy="62" r="5"/><circle cx="352" cy="94" r="5"/>
+      <circle cx="236" cy="244" r="4"/><circle cx="326" cy="238" r="4"/><circle cx="252" cy="58" r="4"/><circle cx="318" cy="72" r="3"/>
+    </g>
+    <!-- dimension -->
+    <path d="M234 252V272M320 256V276" stroke="#d63b2b" stroke-width="2"/>
+    <path d="M238 264H316" stroke="#d63b2b" stroke-width="2" marker-start="url(#arr)" marker-end="url(#arr)"/>
+    <text x="277" y="290" font-size="13" font-weight="bold" fill="#d63b2b" text-anchor="middle">0.24 m &gt; 0.2 m</text>
+    <!-- sfx + warning -->
+    <text x="40" y="78" font-size="40" font-weight="bold" fill="#d63b2b" stroke="#111" stroke-width="1.5" transform="rotate(-8 40 78)">PSSSHH!</text>
+    <path d="M470 30L510 98H430Z" fill="#ffd23a" stroke="#111" stroke-width="3" stroke-linejoin="round"/>
+    <text x="470" y="90" font-size="38" font-weight="bold" fill="#111" text-anchor="middle">!</text>
+  </g>
+  <g transform="translate(1200,450)">
+    <circle cx="16" cy="12" r="16" fill="#d63b2b"/><text x="16" y="18" font-size="17" font-weight="bold" fill="#fff" text-anchor="middle">3</text>
+    <text x="42" y="19" class="capT">Leak!</text>
+    <text x="0" y="50" class="cap"><tspan x="0">A joint drifts apart. Once its ports are more than 0.2 m apart,</tspan><tspan x="0" dy="21">the joint counts as broken and the open, pressurized port leaks.</tspan></text>
+  </g>
+
+  <!-- ================= PANEL 4: DIAGNOSE ================= -->
+  <g transform="translate(60,550)">
+    <rect class="frame" width="540" height="300"/>
+    <rect x="1.5" y="1.5" width="537" height="297" fill="url(#grid)"/>
+    <!-- pressure profile chart -->
+    <text x="24" y="34" class="lbl" font-weight="bold">Pressure profile</text>
+    <path d="M30 250H262M30 250V50" stroke="#222" stroke-width="2"/>
+    <rect x="44" y="82" width="34" height="168" fill="#2b7bd6"/>
+    <rect x="98" y="98" width="34" height="152" fill="#2b7bd6"/>
+    <rect x="152" y="116" width="34" height="134" fill="#2b7bd6"/>
+    <rect x="206" y="236" width="34" height="14" fill="#d63b2b"/>
+    <text x="223" y="226" font-size="20" font-weight="bold" fill="#d63b2b" text-anchor="middle">↓</text>
+    <g class="mono" text-anchor="middle"><text x="61" y="270">tank</text><text x="115" y="270">pipe</text><text x="169" y="270">valve</text><text x="223" y="270">pipe-2</text></g>
+    <!-- diagnose list -->
+    <rect x="270" y="20" width="252" height="262" rx="8" fill="#fff" stroke="#222" stroke-width="2.5"/>
+    <text x="288" y="46" font-size="16" font-weight="bold" fill="#111">Diagnose</text>
+    <text x="504" y="46" class="lbl" text-anchor="end" fill="#d63b2b" style="fill:#d63b2b">2 issues</text>
+    <rect x="284" y="60" width="224" height="62" rx="6" fill="#fff0ee" stroke="#d63b2b" stroke-width="2"/>
+    <circle cx="300" cy="78" r="6" fill="#d63b2b"/>
+    <text x="314" y="83" font-size="13" font-weight="bold" fill="#111">Leak · pipe-2 → tap</text>
+    <text x="300" y="108" class="mono">root cause: joint broken</text>
+    <rect x="284" y="130" width="224" height="50" rx="6" fill="#fffbe8" stroke="#c99a15" stroke-width="2"/>
+    <circle cx="300" cy="148" r="6" fill="#e0b13a"/>
+    <text x="314" y="153" font-size="13" font-weight="bold" fill="#111">No flow at tap</text>
+    <text x="300" y="172" class="mono">downstream of leak</text>
+    <rect x="340" y="214" width="112" height="40" rx="8" fill="#111" stroke="#111"/>
+    <text x="396" y="240" font-size="16" font-weight="bold" fill="#fff" text-anchor="middle">Replace</text>
+    <use href="#cursor" x="430" y="236"/>
+  </g>
+  <g transform="translate(60,870)">
+    <circle cx="16" cy="12" r="16" fill="#111"/><text x="16" y="18" font-size="17" font-weight="bold" fill="#fff" text-anchor="middle">4</text>
+    <text x="42" y="19" class="capT">Diagnose</text>
+    <text x="0" y="50" class="cap"><tspan x="0">The pressure profile shows exactly where it drops off. Diagnose</tspan><tspan x="0" dy="21">lists every issue, with Replace on the root cause.</tspan></text>
+  </g>
+
+  <!-- ================= PANEL 5: FIXED ================= -->
+  <g transform="translate(630,550)">
+    <rect class="frame" width="540" height="300"/>
+    <rect x="1.5" y="1.5" width="537" height="297" fill="#f1fbf3"/>
+    <use href="#tank" x="60" y="170"/>
+    <path class="pipe" d="M90 190H200"/><path class="flow" d="M90 190H200"/>
+    <use href="#valve" x="218" y="190"/>
+    <path class="pipe" d="M236 190H360"/><path class="flow" d="M236 190H360"/>
+    <rect x="290" y="175" width="20" height="30" rx="3" fill="#7fd18b" stroke="#222" stroke-width="2.5"/>
+    <text x="300" y="232" class="lbl" text-anchor="middle" fill="#1f8a3a" style="fill:#1f8a3a">new pipe</text>
+    <use href="#tap" x="374" y="190"/>
+    <!-- stream into bucket -->
+    <path d="M416 212V256" stroke="#2b7bd6" stroke-width="6" stroke-linecap="round"/>
+    <path d="M392 248L400 288H432L440 248Z" fill="#cfd6dd" stroke="#222" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M396 262H436" stroke="#2b7bd6" stroke-width="5"/>
+    <!-- check badge -->
+    <circle cx="470" cy="70" r="36" fill="#28a745" stroke="#111" stroke-width="3"/>
+    <path d="M452 70l12 13l24 -26" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="22" y="22" width="120" height="30" rx="6" fill="#fff" stroke="#222" stroke-width="2"/>
+    <text x="82" y="43" font-size="14" font-weight="bold" fill="#1f8a3a" text-anchor="middle">0 issues</text>
+    <text x="230" y="110" font-size="26" font-weight="bold" fill="#1f8a3a" transform="rotate(-4 230 110)">*glug glug*</text>
+  </g>
+  <g transform="translate(630,870)">
+    <circle cx="16" cy="12" r="16" fill="#28a745"/><text x="16" y="18" font-size="17" font-weight="bold" fill="#fff" text-anchor="middle">5</text>
+    <text x="42" y="19" class="capT">Fixed</text>
+    <text x="0" y="50" class="cap"><tspan x="0">The part is swapped and the simulation runs again. Water reaches</tspan><tspan x="0" dy="21">the tap and the issue list is clear.</tspan></text>
+  </g>
+
+  <!-- ================= PANEL 6: AR TWIN ================= -->
+  <g transform="translate(1200,550)">
+    <rect class="frame" width="540" height="300"/>
+    <rect x="1.5" y="1.5" width="537" height="297" fill="url(#grid)"/>
+    <!-- laptop -->
+    <rect x="26" y="150" width="120" height="76" rx="5" fill="#2a2d33" stroke="#111" stroke-width="2.5"/>
+    <rect x="34" y="158" width="104" height="60" fill="#f5f1e8"/>
+    <path d="M14 226H158L150 238H22Z" fill="#9aa3ad" stroke="#111" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M46 192H126" stroke="#222" stroke-width="5"/><path d="M46 192H126" stroke="#2b7bd6" stroke-width="2.5"/>
+    <rect x="40" y="180" width="12" height="22" fill="#cfd6dd" stroke="#222" stroke-width="1.5"/>
+    <rect x="80" y="186" width="12" height="12" fill="#e0b13a" stroke="#222" stroke-width="1.5"/>
+    <text x="86" y="260" class="lbl" text-anchor="middle">browser</text>
+    <!-- server -->
+    <rect x="200" y="30" width="140" height="64" rx="8" fill="#fff" stroke="#111" stroke-width="2.5"/>
+    <text x="270" y="56" font-size="14" font-weight="bold" fill="#111" text-anchor="middle">FastAPI</text>
+    <text x="270" y="78" class="mono" text-anchor="middle">/ws/projects/{id}</text>
+    <path d="M200 76Q120 100 100 144" fill="none" stroke="#222" stroke-width="2.5" stroke-dasharray="7 5" marker-start="url(#arr)" marker-end="url(#arr)"/>
+    <path d="M340 76Q420 96 438 120" fill="none" stroke="#222" stroke-width="2.5" stroke-dasharray="7 5" marker-start="url(#arr)" marker-end="url(#arr)"/>
+    <!-- person with headset -->
+    <circle cx="452" cy="156" r="22" fill="#f2d3b3" stroke="#111" stroke-width="2.5"/>
+    <rect x="426" y="146" width="40" height="16" rx="6" fill="#2a2d33" stroke="#111" stroke-width="2"/>
+    <path d="M474 152H480" stroke="#111" stroke-width="4"/>
+    <path d="M452 178V240M452 196L424 222M452 196L486 214M452 240L432 286M452 240L472 286" stroke="#111" stroke-width="4" stroke-linecap="round" fill="none"/>
+    <!-- floating hologram network -->
+    <g opacity=".9">
+      <rect x="196" y="160" width="208" height="96" rx="10" fill="#2b7bd6" fill-opacity=".1" stroke="#2b7bd6" stroke-width="2" stroke-dasharray="6 4"/>
+      <rect x="214" y="186" width="26" height="46" rx="5" fill="#2b7bd6" fill-opacity=".25" stroke="#2b7bd6" stroke-width="2"/>
+      <path d="M240 212H380" stroke="#2b7bd6" stroke-width="6"/>
+      <rect x="296" y="200" width="22" height="22" rx="3" fill="#2b7bd6" fill-opacity=".3" stroke="#2b7bd6" stroke-width="2"/>
+      <rect x="370" y="202" width="20" height="20" rx="3" fill="#2b7bd6" fill-opacity=".3" stroke="#2b7bd6" stroke-width="2"/>
+    </g>
+    <path d="M428 160L404 176M428 162L404 240" stroke="#2b7bd6" stroke-width="1.5" stroke-dasharray="3 4"/>
+    <text x="250" y="282" class="lbl" text-anchor="middle" fill="#2b7bd6" style="fill:#2b7bd6">same component IDs, its own coordinates</text>
+    <text x="506" y="132" font-size="14" font-weight="bold" fill="#111" text-anchor="middle">"whoa"</text>
+  </g>
+  <g transform="translate(1200,870)">
+    <circle cx="16" cy="12" r="16" fill="#111"/><text x="16" y="18" font-size="17" font-weight="bold" fill="#fff" text-anchor="middle">6</text>
+    <text x="42" y="19" class="capT">Shared twin (AR/MR)</text>
+    <text x="0" y="50" class="cap"><tspan x="0">A headset joins the same project WebSocket and renders the same</tspan><tspan x="0" dy="21">network in the room. Every edit reaches both clients.</tspan></text>
+  </g>
+
+  <!-- flow arrows between frames -->
+  <path d="M603 280h24" stroke="#999" stroke-width="3" marker-end="url(#arr)"/>
+  <path d="M1173 280h24" stroke="#999" stroke-width="3" marker-end="url(#arr)"/>
+  <path d="M603 700h24" stroke="#999" stroke-width="3" marker-end="url(#arr)"/>
+  <path d="M1173 700h24" stroke="#999" stroke-width="3" marker-end="url(#arr)"/>
+</svg>
