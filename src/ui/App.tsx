@@ -30,6 +30,8 @@ import {
   SlidersHorizontal,
   Trash2,
   Wrench,
+  Redo2,
+  Undo2,
   X,
   Zap,
 } from "lucide-react";
@@ -91,6 +93,8 @@ const HELP: [string, string][] = [
   ["X / Y / Z", "Lock movement to an axis"],
   ["Arrow keys · W / S", "Nudge selection"],
   ["Delete", "Remove selection"],
+  ["Ctrl+Z", "Undo my last edit"],
+  ["Ctrl+Shift+Z", "Redo"],
   ["Esc", "Cancel placement"],
 ];
 
@@ -199,6 +203,27 @@ export default function App() {
     ).catch(() => {});
   }, [initialize]);
   useEffect(() => startPresenceLoop(), []);
+  const undo = useStore((s) => s.undo);
+  const redo = useStore((s) => s.redo);
+  const undoLabel = useStore((s) => s.past[s.past.length - 1]?.label);
+  const redoLabel = useStore((s) => s.future[s.future.length - 1]?.label);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable]")) return;
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const key = e.key.toLowerCase();
+      if (key === "z" && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+      } else if ((key === "z" && e.shiftKey) || key === "y") {
+        e.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [undo, redo]);
   useEffect(() => {
     usePresence.getState().announce(selectedId);
   }, [selectedId]);
@@ -405,6 +430,24 @@ export default function App() {
                 }}
               >
                 <MousePointer2 size={14} /> Select
+              </button>
+              <button
+                className="btn ghost icon-only"
+                aria-label={undoLabel ? `Undo ${undoLabel.toLowerCase()}` : "Nothing to undo"}
+                title={undoLabel ? `Undo ${undoLabel.toLowerCase()} (Ctrl+Z)` : "Nothing to undo"}
+                disabled={!undoLabel}
+                onClick={undo}
+              >
+                <Undo2 size={14} />
+              </button>
+              <button
+                className="btn ghost icon-only"
+                aria-label={redoLabel ? `Redo ${redoLabel.toLowerCase()}` : "Nothing to redo"}
+                title={redoLabel ? `Redo ${redoLabel.toLowerCase()} (Ctrl+Shift+Z)` : "Nothing to redo"}
+                disabled={!redoLabel}
+                onClick={redo}
+              >
+                <Redo2 size={14} />
               </button>
               {selected && !exploded && (
                 <div className="segmented" title="Lock drag movement to an axis">

@@ -21,6 +21,8 @@ import * as THREE from "three";
 import { clientId, ConflictError, projectApi } from "../services/api";
 import { usePresence } from "../services/presence";
 import type { HydraulicsSummary, SimulatedLeak } from "../services/api";
+import { coalesce, diff, plan } from "./history";
+import type { HistoryEntry, Step } from "./history";
 import { storeAsset } from "../services/assetStorage";
 import {
   flowResistance,
@@ -285,6 +287,11 @@ type Store = {
   resolveConflict: (choice: "theirs" | "mine") => void;
   /** "live" once the socket has replayed what it missed; "reconnecting" while it is down. */
   feed: "live" | "reconnecting" | "offline";
+  /** My own edits, newest last; undo walks back through them. */
+  past: HistoryEntry[];
+  future: HistoryEntry[];
+  undo: () => void;
+  redo: () => void;
 };
 export type EditConflict = {
   current: ComponentEntity;
@@ -331,6 +338,10 @@ const withReadings = (incoming: ComponentEntity, local?: ComponentEntity) =>
     }
     : incoming;
 export const useStore = create<Store>((set, get) => ({
+  past: [],
+  future: [],
+  undo: () => travel("undo"),
+  redo: () => travel("redo"),
   components: initial,
   connections: initialConnections,
   selected: null,
@@ -506,6 +517,10 @@ export const useStore = create<Store>((set, get) => ({
             );
             const current = get().components;
             const local = current.find((c) => c.id === incoming.id);
+            // Every write of mine is applied locally first, so an echo of
+            // mine for a part I no longer hold is stale: I removed it since
+            // (for instance, redo right after undo). Its removal event follows.
+            if (own && !local) return;
             set({
               components: local
                 ? current.map((c) =>
@@ -553,6 +568,26 @@ export const useStore = create<Store>((set, get) => ({
               selected: null,
               conflict: null,
             });
+            return;
+          }
+          // Joints apply in place too: a re-fetch could overwrite local
+          // edits whose writes are still in flight.
+          if (event.type === "connection_created" && event.payload) {
+            const edge = projectApi.fromConnection(
+              event.payload as unknown as Parameters<typeof projectApi.fromConnection>[0],
+            );
+            const parts = new Set(get().components.map((c) => c.id));
+            if (!parts.has(edge.fromComponent) || !parts.has(edge.toComponent)) return;
+            set({
+              connections: [...get().connections.filter((c) => c.id !== edge.id), edge],
+            });
+            return;
+          }
+          if (event.type === "connection_removed" && event.payload) {
+            const removed = String(
+              (event.payload as unknown as { connection_id?: string }).connection_id,
+            );
+            set({ connections: get().connections.filter((c) => c.id !== removed) });
             return;
           }
           if (event.type === "project_updated" && event.payload) {
@@ -1165,6 +1200,117 @@ export const useStore = create<Store>((set, get) => ({
     }
   },
 }));
+
+// ---------- Undo and redo ----------
+// Each edit below is wrapped: the model is diffed before and after, and the
+// difference is what undo reverses (see history.ts). Peers' edits arrive as
+// events, not through these actions, so they never enter my history.
+const RECORDED = {
+  place: "Add part",
+  move: "Move",
+  rotate: "Rotate",
+  setRotation3: "Rotate",
+  setMaterial: "Change material",
+  setVariant: "Change size",
+  setFluid: "Change fluid",
+  setAgeDays: "Change age",
+  align: "Align",
+  connect: "Join",
+  disconnect: "Disconnect",
+  remove: "Remove part",
+  toggleValve: "Open or close",
+} as const satisfies Partial<Record<keyof Store, string>>;
+const HISTORY_LIMIT = 100;
+let replaying = false;
+
+const snapshot = () => {
+  const { components, connections } = useStore.getState();
+  return { components, connections };
+};
+
+for (const [name, label] of Object.entries(RECORDED) as [keyof typeof RECORDED, string][]) {
+  const original = useStore.getState()[name] as (...args: unknown[]) => void;
+  useStore.setState({
+    [name]: (...args: unknown[]) => {
+      if (replaying) return original(...args);
+      const before = snapshot();
+      original(...args);
+      const entry = diff(label, before, snapshot());
+      if (!entry) return;
+      const past = useStore.getState().past;
+      const merged = coalesce(past[past.length - 1], entry);
+      useStore.setState({
+        past: merged ? [...past.slice(0, -1), merged] : [...past, entry].slice(-HISTORY_LIMIT),
+        future: [],
+      });
+    },
+  } as Partial<Store>);
+}
+
+function apply(steps: Step[]) {
+  const state = useStore.getState();
+  const projectId = state.projectId;
+  let components = state.components;
+  let connections = state.connections;
+  const writes: (() => Promise<unknown>)[] = [];
+  for (const step of steps) {
+    if (step.kind === "break") {
+      connections = connections.filter((c) => c.id !== step.connection.id);
+      writes.push(() => projectApi.deleteConnection(projectId!, step.connection.id));
+    } else if (step.kind === "delete") {
+      components = components.filter((c) => c.id !== step.id);
+      connections = connections.filter((c) => c.fromComponent !== step.id && c.toComponent !== step.id);
+      writes.push(() => projectApi.deleteComponent(projectId!, step.id));
+    } else if (step.kind === "add") {
+      components = [...components.filter((c) => c.id !== step.part.id), step.part];
+      writes.push(() => projectApi.addComponent(projectId!, step.part));
+    } else if (step.kind === "update") {
+      components = components.map((c) => c.id === step.part.id ? step.part : c);
+      writes.push(() => projectApi.updateComponent(projectId!, step.part));
+    } else if (step.kind === "join") {
+      connections = [...connections, step.connection];
+      writes.push(() => projectApi.addConnection(projectId!, step.connection));
+    } else {
+      // A peer changed what my edit touched: let the person decide.
+      useStore.setState({
+        conflict: {
+          current: step.current,
+          mine: step.mine,
+          by: step.current.origin?.name ?? "Another visitor",
+          at: Date.now(),
+        },
+      });
+    }
+  }
+  useStore.setState({
+    components,
+    connections,
+    selected: components.some((c) => c.id === state.selected) ? state.selected : null,
+  });
+  if (!projectId) return;
+  // In order: a part must exist before a joint can name it.
+  void writes.reduce((chain, write) => chain.then(write), Promise.resolve() as Promise<unknown>)
+    .then(() => {
+      if (useStore.getState().running) void useStore.getState().runSimulation();
+    })
+    .catch((error) => syncError(useStore.setState, error));
+}
+
+function travel(direction: "undo" | "redo") {
+  const { past, future } = useStore.getState();
+  const from = direction === "undo" ? past : future;
+  const entry = from[from.length - 1];
+  if (!entry) return;
+  replaying = true;
+  try {
+    apply(plan(entry, direction, snapshot()));
+  } finally {
+    replaying = false;
+  }
+  useStore.setState(direction === "undo"
+    ? { past: past.slice(0, -1), future: [...future, entry] }
+    : { future: future.slice(0, -1), past: [...past, entry] });
+}
 
 // Dev builds expose the store so end-to-end scripts can drive it without
 // clicking through the 3D canvas. Production builds strip this block.

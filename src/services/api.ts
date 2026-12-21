@@ -271,6 +271,7 @@ export const projectApi = {
     return true;
   },
   fromComponent(component: ApiComponent) { return fromApi(component); },
+  fromConnection(connection: ApiConnection) { return fromApiConnection(connection); },
   fromSimulation(result: ApiSimulation) { return fromApiSimulation(result); },
   fromProject(project: ApiProject) { return { components: project.components.map(fromApi), connections: project.connections.map(fromApiConnection), pressure: project.source_pressure }; },
   seqOf(project: ApiProject) { return project.seq ?? 0; },
