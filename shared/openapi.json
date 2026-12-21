@@ -477,6 +477,21 @@
       },
       "SimulationRequest": {
         "properties": {
+          "solver": {
+            "anyOf": [
+              {
+                "enum": [
+                  "epanet",
+                  "heuristic"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Solver"
+          },
           "source_pressure": {
             "default": 40,
             "maximum": 300.0,

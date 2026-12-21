@@ -7,6 +7,11 @@ export type ComponentType =
   | "tap"
   | "custom";
 export type Status = "normal" | "warning" | "failed" | "repaired";
+export interface StatusReason {
+  kind: "pressure" | "velocity" | "health";
+  level: "warning" | "failed";
+  text: string;
+}
 export interface PortDefinition {
   id: string;
   direction: "input" | "output" | "bidirectional";
@@ -39,8 +44,18 @@ export interface ComponentEntity {
   opening: number;
   ports: PortDefinition[];
   status: Status;
+  /** Why the status is what it is; one entry per limit exceeded. */
+  statusReasons?: StatusReason[];
+  /** psi at the part's upstream port. */
   pressure: number;
+  /** L/min through the part. */
   flow: number;
+  /** m/s in the bore. */
+  velocity?: number;
+  /** psi lost across the part. */
+  headloss?: number;
+  /** 1 when water runs from the first port to the second, -1 the other way, 0 still. */
+  flowDirection?: number;
   fluid?: string;
   ageDays?: number;
   health?: number;

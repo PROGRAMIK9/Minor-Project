@@ -47,8 +47,8 @@ def test_simulated_health_drops_with_pressure(starter):
     assert high['pipe-upper']['health'] < 50
 
 
-def test_pressure_never_rises_downstream(starter):
-    result = by_id(run_simulation(*starter, 40))
+def test_heuristic_pressure_never_rises_downstream(starter):
+    result = by_id(run_simulation(*starter, 40, solver='heuristic'))
     path = ['tank-main', 'pipe-main', 'valve-main', 'pipe-upper', 'tap-main']
     pressures = [result[c]['pressure'] for c in path]
     assert pressures == sorted(pressures, reverse=True)
@@ -56,10 +56,10 @@ def test_pressure_never_rises_downstream(starter):
     assert result['tap-main']['pressure'] == 35
 
 
-def test_pressure_loss_comes_from_each_component(starter):
+def test_heuristic_pressure_loss_comes_from_each_component(starter):
     components, connections = starter
     next(c for c in components if c['id'] == 'valve-main')['pressure_loss'] = 10
-    assert by_id(run_simulation(components, connections, 40))['tap-main']['pressure'] == 40 - (2 + 10 + 2)
+    assert by_id(run_simulation(components, connections, 40, solver='heuristic'))['tap-main']['pressure'] == 40 - (2 + 10 + 2)
 
 
 def test_moving_a_part_out_of_line_breaks_the_joint(starter):

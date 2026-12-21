@@ -18,8 +18,17 @@ type ApiComponent = Omit<ComponentEntity, 'maxPressure' | 'pressureLoss' | 'flow
 type ApiConnection = { id: string; from_component: string; from_port: string; to_component: string; to_port: string };
 type ApiProject = { id: string; name: string; source_pressure: number; seq?: number; components: ApiComponent[]; connections: ApiConnection[] };
 type ApiDiagnostic = { root_cause: ApiComponent | null; secondary_effects: ApiComponent[]; message: string; recommendation: string };
-type ApiSimulation = { components: ApiComponent[]; diagnostic: ApiDiagnostic; leaks?: SimulatedLeak[] };
-export type SimulatedLeak = { component_id: string; port_id: string; position: [number, number, number]; pressure: number; kind?: 'leak' | 'outlet' | 'break' };
+/** Network totals from the solver. Flows in L/min. */
+export type HydraulicsSummary = {
+  solver: 'epanet' | 'heuristic'; source_flow?: number; discharge_flow?: number;
+  mass_balance_residual?: number; junctions?: number; links?: number;
+};
+type ApiSimulation = { components: ApiComponent[]; diagnostic: ApiDiagnostic; leaks?: SimulatedLeak[]; hydraulics?: HydraulicsSummary };
+/** Water leaving the network. flow is L/min; jet_speed (m/s) is Torricelli's sqrt(2gh). */
+export type SimulatedLeak = {
+  component_id: string; port_id: string; position: [number, number, number]; pressure: number;
+  kind?: 'leak' | 'outlet' | 'break'; flow?: number; jet_speed?: number; severity?: number;
+};
 /** Who made a change: sent as X-Client-* headers, echoed in every event and part. */
 export type Origin = { client_id?: string; kind?: 'web' | 'unity' | 'sensor' | 'script'; name?: string };
 /** Envelope v2: seq is the per-project order; presence events carry seq null. */
@@ -70,6 +79,7 @@ const fromApiSimulation = (result: ApiSimulation) => ({
   components: result.components.map(fromApi),
   diagnostic: fromApiDiagnostic(result.diagnostic),
   leaks: result.leaks ?? [],
+  hydraulics: result.hydraulics ?? null,
 });
 const fromApiConnection = (connection: ApiConnection): Connection => ({
   id: connection.id,

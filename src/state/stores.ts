@@ -20,7 +20,7 @@ import type { PlacementProbe, PlacementSnap } from "../domain/placement";
 import * as THREE from "three";
 import { clientId, ConflictError, projectApi } from "../services/api";
 import { usePresence } from "../services/presence";
-import type { SimulatedLeak } from "../services/api";
+import type { HydraulicsSummary, SimulatedLeak } from "../services/api";
 import { storeAsset } from "../services/assetStorage";
 import {
   flowResistance,
@@ -222,6 +222,8 @@ type Store = {
   running: boolean;
   diagnostic: Diagnostic;
   leaks: SimulatedLeak[];
+  /** Totals from the last solve; null before the first one. */
+  hydraulics: HydraulicsSummary | null;
   projectId: string | null;
   apiStatus: "connecting" | "connected" | "error";
   apiError: string | null;
@@ -330,6 +332,7 @@ export const useStore = create<Store>((set, get) => ({
   running: false,
   diagnostic: readyDiagnostic,
   leaks: [],
+  hydraulics: null,
   projectId: null,
   apiStatus: "connecting",
   apiError: null,
@@ -527,6 +530,7 @@ export const useStore = create<Store>((set, get) => ({
               components: result.components,
               diagnostic: result.diagnostic,
               leaks: result.leaks,
+              hydraulics: result.hydraulics,
               running: get().running,
             });
             return;

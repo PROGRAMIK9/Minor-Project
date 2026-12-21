@@ -1,4 +1,5 @@
 import heapq
+import os
 from math import cos, sin
 
 from .catalog import default_pressure_loss
@@ -23,8 +24,8 @@ def connection_is_aligned(edge: dict, by_id: dict) -> bool:
     wa, wb = port_world_position(a, pa), port_world_position(b, pb)
     return sum((x-y)**2 for x,y in zip(wa,wb))**.5 <= .2
 
-def run_simulation(components: list[dict], connections: list[dict], source_pressure: float) -> dict:
-    """Deterministic graph propagation; deliberately independent of any rendering engine."""
+def _heuristic_state(components: list[dict], connections: list[dict], source_pressure: float) -> dict:
+    """The original least-loss propagation, kept as an ablation (solver='heuristic')."""
     by_id = {c['id']: c for c in components}
     adjacency: dict[str, list[str]] = {key: [] for key in by_id}
     valid_connections = []
@@ -54,19 +55,12 @@ def run_simulation(components: list[dict], connections: list[dict], source_press
             for neighbor in adjacency[current]:
                 if neighbor not in upstream_loss:
                     heapq.heappush(frontier, (loss + own_loss, neighbor))
-    output = []
+    parts = {}
     for c in components:
         connected = c['id'] in upstream_loss
         pressure = max(0.0, source_pressure - upstream_loss[c['id']]) if connected else 0
-        fluid_factor = {'Fresh water': 1.0, 'Hard water': .72, 'Salt water': .42, 'Waste water': .55}.get(c.get('fluid', 'Fresh water'), .8)
-        age_days = max(0, float(c.get('ageDays', 0)))
-        pressure_ratio = pressure / max(1, float(c.get('max_pressure', 70)))
-        health = max(0, min(100, 100 - age_days / 36.5 / fluid_factor - max(0, pressure_ratio - .55) * 38 / fluid_factor))
-        life_days = max(0, round((health / 100) * 3650 * fluid_factor / max(1, pressure_ratio * 1.25)))
-        status = 'failed' if connected and (pressure > c.get('max_pressure', 70) or health < 12) else 'warning' if connected and (pressure > c.get('max_pressure', 70) * .82 or health < 35) else 'normal'
         flow = pressure / max(1, float(c.get('flow_resistance', 1))) * float(c.get('opening', 1)) if connected and c.get('open', True) and c['type'] != 'tank' else 0
-        output.append({**c, 'pressure': pressure, 'flow': flow, 'status': status, 'health': round(health, 1), 'lifeDays': life_days})
-    pressure_by_id = {c['id']: c['pressure'] for c in output}
+        parts[c['id']] = {'pressure': pressure, 'flow': flow, 'connected': connected}
     leaks = []
     used_ports = {(e['from_component'], e['from_port']) for e in valid_connections} | {(e['to_component'], e['to_port']) for e in valid_connections}
     for component in components:
@@ -74,7 +68,7 @@ def run_simulation(components: list[dict], connections: list[dict], source_press
         # An exposed port is only a water leak while there is pressure to drive
         # water through it. At zero source pressure it remains a disconnected
         # port, but must not create a leak diagnosis or a water jet.
-        component_pressure = pressure_by_id[component['id']]
+        component_pressure = parts[component['id']]['pressure']
         if component_pressure <= 0: continue
         if component['type'] == 'tap' and component.get('open', True):
             outlet = next((p for p in component.get('ports', []) if p.get('id') == 'outlet'), None)
@@ -84,8 +78,68 @@ def run_simulation(components: list[dict], connections: list[dict], source_press
             if (component['id'], port.get('id')) not in used_ports:
                 if component['type'] == 'tap' and port.get('id') == 'outlet': continue
                 leaks.append({'component_id': component['id'], 'port_id': port.get('id'), 'position': port_world_position(component, port), 'pressure': component_pressure, 'kind': 'leak'})
+    return {'parts': parts, 'discharges': leaks, 'summary': {'solver': 'heuristic'}}
+
+
+def _epanet_state(components: list[dict], connections: list[dict], source_pressure: float) -> dict:
+    from .hydraulics import simulate_hydraulics
+    return simulate_hydraulics(components, connections, source_pressure)
+
+
+def default_solver() -> str:
+    return os.getenv('PIPELAB_SOLVER', 'epanet')
+
+
+def run_simulation(components: list[dict], connections: list[dict], source_pressure: float,
+                   solver: str | None = None) -> dict:
+    """Solve the network, then rate every part against its limits and diagnose the root cause.
+
+    solver='epanet' (default) solves mass and energy balance with EPANET 2.2;
+    solver='heuristic' is the original least-loss propagation, kept for comparison.
+    Neither depends on any rendering engine.
+    """
+    solver = solver or default_solver()
+    state = None
+    if solver == 'epanet':
+        try:
+            state = _epanet_state(components, connections, source_pressure)
+        except ImportError:
+            state = None  # WNTR not installed: fall back so the editor keeps working
+    if state is None:
+        state = _heuristic_state(components, connections, source_pressure)
+    limit = velocity_limit()
+    output = []
+    for c in components:
+        part = state['parts'][c['id']]
+        connected, pressure = part['connected'], part['pressure']
+        fluid_factor = {'Fresh water': 1.0, 'Hard water': .72, 'Salt water': .42, 'Waste water': .55}.get(c.get('fluid', 'Fresh water'), .8)
+        age_days = max(0, float(c.get('ageDays', 0)))
+        rating = float(c.get('max_pressure', 70))
+        pressure_ratio = pressure / max(1, rating)
+        health = max(0, min(100, 100 - age_days / 36.5 / fluid_factor - max(0, pressure_ratio - .55) * 38 / fluid_factor))
+        life_days = max(0, round((health / 100) * 3650 * fluid_factor / max(1, pressure_ratio * 1.25)))
+        speed = float(part.get('velocity', 0))
+        reasons = []
+        if connected:
+            if pressure > rating:
+                reasons.append({'kind': 'pressure', 'level': 'failed', 'text': f'{pressure:.0f} psi exceeds its {rating:.0f} psi rating'})
+            elif pressure > rating * .82:
+                reasons.append({'kind': 'pressure', 'level': 'warning', 'text': f'{pressure:.0f} psi is within 18% of its {rating:.0f} psi rating'})
+            if health < 12:
+                reasons.append({'kind': 'health', 'level': 'failed', 'text': f'{health:.0f}% health left'})
+            elif health < 35:
+                reasons.append({'kind': 'health', 'level': 'warning', 'text': f'{health:.0f}% health left'})
+            if c['type'] != 'tank' and speed > limit:
+                reasons.append({'kind': 'velocity', 'level': 'warning', 'text': f'water moves at {speed:.1f} m/s, above the {limit:.1f} m/s limit for cold water'})
+        status = 'failed' if any(r['level'] == 'failed' for r in reasons) else 'warning' if reasons else 'normal'
+        output.append({**c, 'pressure': pressure, 'flow': part['flow'], 'velocity': speed,
+                       'headloss': float(part.get('headloss', 0)), 'flowDirection': int(part.get('direction', 0)),
+                       'status': status, 'statusReasons': reasons, 'health': round(health, 1), 'lifeDays': life_days})
+    pressure_by_id = {c['id']: c['pressure'] for c in output}
+    connected_ids = {cid for cid, part in state['parts'].items() if part['connected']}
+    leaks = list(state['discharges'])
     for component in components:
-        if component['id'] not in upstream_loss or component['type'] not in ('pipe', 'curved-pipe', 'valve'):
+        if component['id'] not in connected_ids or component['type'] not in ('pipe', 'curved-pipe', 'valve'):
             continue
         pressure = pressure_by_id[component['id']]
         if pressure > 0 and pressure >= float(component.get('max_pressure', 70)):
@@ -95,5 +149,21 @@ def run_simulation(components: list[dict], connections: list[dict], source_press
     escaping = [leak for leak in leaks if leak['kind'] != 'outlet']
     failed = next((c for c in output if c['status'] == 'failed'), None)
     weak = next((c for c in output if c.get('health', 100) < 35), None)
-    diagnosis = {'root_cause': failed or weak, 'secondary_effects': [c for c in output if c['type'] == 'tap' and c['id'] in upstream_loss] if (failed or weak) else [], 'message': f"{failed['name']} exceeds its safe operating limit." if failed else f"{weak['name']} has only {weak['health']}% health remaining." if weak else f'{len(escaping)} open pressurized port(s) are leaking.' if escaping else 'All connected components are within their pressure ratings.', 'recommendation': 'Replace with a higher-rated component and reduce source pressure.' if failed else f"Schedule replacement within {weak['lifeDays']} days; {weak.get('fluid','water')} is accelerating wear." if weak else 'Connect or cap each open port.' if escaping else 'System operating within rated limits.'}
-    return {'components': output, 'diagnostic': diagnosis, 'leaks': leaks}
+    fast = next((c for c in output if any(r['kind'] == 'velocity' for r in c['statusReasons'])), None)
+    if failed:
+        message, recommendation = f"{failed['name']} exceeds its safe operating limit.", 'Replace with a higher-rated component and reduce source pressure.'
+    elif weak:
+        message, recommendation = f"{weak['name']} has only {weak['health']}% health remaining.", f"Schedule replacement within {weak['lifeDays']} days; {weak.get('fluid','water')} is accelerating wear."
+    elif escaping:
+        message, recommendation = f'{len(escaping)} open pressurized port(s) are leaking.', 'Connect or cap each open port.'
+    elif fast:
+        message, recommendation = f"Water in {fast['name']} moves at {fast['velocity']:.1f} m/s, above the {limit:.1f} m/s limit for cold water.", 'Use a larger size or reduce source pressure to limit noise and erosion.'
+    else:
+        message, recommendation = 'All connected components are within their pressure ratings.', 'System operating within rated limits.'
+    diagnosis = {'root_cause': failed or weak, 'secondary_effects': [c for c in output if c['type'] == 'tap' and c['id'] in connected_ids] if (failed or weak) else [], 'message': message, 'recommendation': recommendation}
+    return {'components': output, 'diagnostic': diagnosis, 'leaks': leaks, 'hydraulics': state['summary']}
+
+
+def velocity_limit() -> float:
+    from .catalog import load
+    return float(load().get('hydraulics', {}).get('velocityLimit', 2.4))

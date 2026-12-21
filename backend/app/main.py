@@ -3,6 +3,7 @@ import os
 import re
 from urllib.parse import unquote
 
+from starlette.concurrency import run_in_threadpool
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -309,8 +310,10 @@ async def delete_connection(project_id: str, connection_id: str, db: Session = D
 async def simulate_project(project_id: str, payload: SimulationRequest, db: Session = Depends(db_session),
                            origin: dict = Depends(client_origin)):
     p = get_project_or_404(db, project_id)
-    result = run_simulation([as_component(c) for c in p.components], [as_connection(c) for c in p.connections],
-                            payload.source_pressure)
+    # Solve off the event loop; nothing is committed or published until it returns.
+    result = await run_in_threadpool(run_simulation, [as_component(c) for c in p.components],
+                                     [as_connection(c) for c in p.connections], payload.source_pressure,
+                                     payload.solver)
     db.add(models.Simulation(project_id=project_id, source_pressure=payload.source_pressure, result=result))
     db.add(models.SimulationEvent(project_id=project_id, event_type='simulation_completed',
                                   payload={'pressure': payload.source_pressure, 'diagnostic': result['diagnostic'],
