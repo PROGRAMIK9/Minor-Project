@@ -1,5 +1,11 @@
 # Changelog · SpatialTwin-XR: One Consistent Digital Twin of Fluid Assemblies Across Web, Sensor, and Extended-Reality Clients
 
+## v0.2.0 · 2026-12-21 · draft
+
+- Renamed from docs/journal (tags journal/v*): now the SpatialTwin-XR paper
+- Title: SpatialTwin-XR: One Consistent Digital Twin of Fluid Assemblies Across Web, Sensor, and Extended-Reality Clients
+- Cites the PipeLab paper as its conference version
+
 ## v0.1.1 · 2026-12-21 · draft
 
 - Add Saravanan C as co-author (author line and the self-citation)
