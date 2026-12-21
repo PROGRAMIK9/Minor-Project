@@ -224,3 +224,23 @@ def test_a_stalled_subscriber_is_dropped_not_waited_on():
     for i in range(QUEUE_LIMIT + 1):
         hub.publish(pid, {'seq': i})
     assert hub.count(pid) == 0
+
+
+def test_since_zero_replays_everything():
+    pid = project()
+    valve(pid)
+    with client.websocket_connect(f'/ws/projects/{pid}?since=0') as socket:
+        assert socket.receive_json()['seq'] == 1
+        assert socket.receive_json()['type'] == 'replay_complete'
+
+
+def test_every_publishing_route_runs_on_the_event_loop():
+    """A sync route runs in a thread pool, where publish order could differ from seq order."""
+    import inspect
+    from fastapi.routing import APIRoute
+    from app import main
+    source = inspect.getsource(main)
+    for route in main.app.routes:
+        if isinstance(route, APIRoute) and 'commit_and_publish' in inspect.getsource(route.endpoint):
+            assert inspect.iscoroutinefunction(route.endpoint), route.path
+    assert source.count('commit_and_publish(') > 5

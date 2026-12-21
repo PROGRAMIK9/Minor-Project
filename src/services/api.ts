@@ -233,6 +233,11 @@ export const projectApi = {
         if (event.type === 'replay_complete') { handlers.onStatus('live'); return; }
         if (typeof event.seq === 'number') {
           if (event.seq <= lastSeq) return; // already applied
+          if (event.seq > lastSeq + 1) {
+            // A gap: some event never reached us. Reconnect and replay from lastSeq.
+            current.close();
+            return;
+          }
           lastSeq = event.seq;
         }
         handlers.onEvent(event);

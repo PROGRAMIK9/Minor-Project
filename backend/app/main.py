@@ -112,6 +112,12 @@ def check_revision(component: models.ProjectComponent, if_match: str | None) -> 
 
 
 def commit_and_publish(db: Session, project: models.Project, kind: str, payload: dict, origin: dict) -> dict:
+    """Store the change and its event in one transaction, then broadcast.
+
+    Call only from `async def` routes: there is no await between commit and
+    publish, so on one worker events are published in seq order. A sync route
+    would run in a thread pool and could interleave.
+    """
     event = record(db, project, kind, payload, origin)
     db.commit()
     message = envelope(event)
@@ -150,7 +156,7 @@ def get_project(project_id: str, db: Session = Depends(db_session)):
 
 
 @app.put('/projects/{project_id}')
-def update_project(project_id: str, payload: ProjectUpdate, db: Session = Depends(db_session),
+async def update_project(project_id: str, payload: ProjectUpdate, db: Session = Depends(db_session),
                    origin: dict = Depends(client_origin)):
     p = get_project_or_404(db, project_id)
     if payload.name is not None:
@@ -379,21 +385,22 @@ RELAYED_TYPES = frozenset({'presence', 'presence_leave'})
 
 
 @app.websocket('/ws/projects/{project_id}')
-async def project_events(socket: WebSocket, project_id: str, since: int = 0, token: str | None = None):
+async def project_events(socket: WebSocket, project_id: str, since: int | None = None, token: str | None = None):
     """Subscribe to a project. With ?since=N the socket first replays every event
-    after N, then sends {type: replay_complete, seq}, then goes live."""
+    after N (N=0 replays all), then sends {type: replay_complete, seq}, then goes
+    live. Without since it goes live from the current seq."""
     if TOKEN and token != TOKEN:
         await socket.close(code=4401)
         return
     await socket.accept()
-    subscriber = Subscriber(socket, last_seq=max(0, since))
+    subscriber = Subscriber(socket, last_seq=max(0, since or 0))
     # Register before reading the log: anything committed after the read is
     # then already queued, and the sender drops duplicates by seq.
     hub.add(project_id, subscriber)
     db = SessionLocal()
     try:
-        replay = [envelope(e) for e in events_since(db, project_id, subscriber.last_seq)] if since > 0 else []
-        if since <= 0:
+        replay = [envelope(e) for e in events_since(db, project_id, subscriber.last_seq)] if since is not None else []
+        if since is None:
             project = db.get(models.Project, project_id)
             subscriber.last_seq = (project.seq or 0) if project else 0
     finally:
