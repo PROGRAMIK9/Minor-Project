@@ -1,5 +1,11 @@
 # Changelog · SpatialTwin-XR: One Consistent Digital Twin of Fluid Assemblies Across Web, Sensor, and Extended-Reality Clients
 
+## v0.3.0 · 2026-12-21 · draft
+
+- XR only: sync protocol and solver now cited from the PipeLab paper, leak detection moved to the Elsevier article
+- New sections: consistency for XR clients, the cross-device client, mistake-proof assembly guidance
+- experiments X1-X4
+
 ## v0.2.0 · 2026-12-21 · draft
 
 - Renamed from docs/journal (tags journal/v*): now the SpatialTwin-XR paper
