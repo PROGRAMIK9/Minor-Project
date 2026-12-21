@@ -1,4 +1,4 @@
-"""Write measured results into the generated block of Minor_Project.tex.
+"""Write measured results into the generated block of a paper (docs/*/*.tex).
 
 Every plotted point and every number quoted in the text comes from a macro or
 table defined here, so the paper cannot drift from results/*.csv. The block sits

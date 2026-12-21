@@ -1,0 +1,8 @@
+{
+  "title": "PipeLab: A Multi-Client Web3D Digital Twin for Fluid Networks",
+  "main": "PipeLab.tex",
+  "venue": "IEEE conference (target)",
+  "include": [
+    "figures"
+  ]
+}

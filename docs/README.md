@@ -5,8 +5,10 @@ document**: a folder under `docs/` with its own version history.
 
 | Folder | Document |
 | --- | --- |
-| `paper/` | *SpatialTwin-IoT*, the IEEE conference paper (`Minor_Project.tex`) |
-| `journal/` | Extended journal article for IEEE Access (`SpatialTwin-IoT_journal.tex`). [`EXTENSION.md`](journal/EXTENSION.md) tracks what's new and the submission checklist |
+| `pipelab/` | **PipeLab: A Multi-Client Web3D Digital Twin for Fluid Networks**. The web twin only, with no XR. IEEE conference target (`PipeLab.tex`) |
+| `spatialtwin-xr/` | **SpatialTwin-XR: One Consistent Digital Twin of Fluid Assemblies Across Web, Sensor, and Extended-Reality Clients**. The full system, including the XR assembly guide and user study. IEEE Access target (`SpatialTwin-XR.tex`). [`EXTENSION.md`](spatialtwin-xr/EXTENSION.md) tracks what's new relative to PipeLab |
+
+Before the split these were `paper/` and `journal/`. Their earlier versions keep the tags `paper/v*` and `journal/v*`.
 
 Run `python scripts/docver.py status` to see every tracked document, its
 current version, its status and whether that version has a tag.
@@ -46,20 +48,20 @@ Each document folder holds:
 
 ```bash
 # Cut a new draft version after a round of edits (commit your edits first)
-python scripts/docver.py release paper minor -m "Redraw Fig. 1 as tier lanes; add update-path sequence figure"
+python scripts/docver.py release pipelab minor -m "Redraw Fig. 1 as tier lanes; add update-path sequence figure"
 
 # Submitting: export the PDF from Overleaf and keep it with the version
-python scripts/docver.py release paper 1.0.0 --status submitted \
-    --pdf ~/Downloads/SpatialTwin-IoT.pdf -m "Submitted to <venue>"
+python scripts/docver.py release pipelab 1.0.0 --status submitted \
+    --pdf ~/Downloads/PipeLab.pdf -m "Submitted to <venue>"
 
 # Start tracking a journal article or a report (any file type: .tex, .docx, .pptx)
-python scripts/docver.py new journal --title "SpatialTwin-IoT (journal extension)" --main main.tex --venue "<journal>"
+python scripts/docver.py new <name> --title "<paper title>" --main <file>.tex --venue "<journal>"
 python scripts/docver.py new report-phase3 --title "Minor project phase 3 report" --main report.docx --venue "RVCE review"
 ```
 
 `release` updates `VERSION` and `version.tex`, snapshots the sources into
 `releases/`, prepends a changelog entry, then commits and creates an annotated
-git tag such as `paper/v0.4.0`. It never pushes: run `git push origin <tag>`
+git tag such as `pipelab/v0.5.0`. It never pushes: run `git push origin <tag>`
 when you want the version shared. Pass `--no-git` to write the files only.
 
 Don't edit the block between the `GENERATED DATA` markers in a paper by hand.

@@ -1,4 +1,4 @@
-# Changelog · SpatialTwin-IoT conference paper
+# Changelog · PipeLab: A Multi-Client Web3D Digital Twin for Fluid Networks
 
 Versions: 0.x = drafts · 1.0.0 = first submission · next major = post-review revision / camera-ready.
 Each version's sources (and PDF, when one was exported) are frozen in `releases/vX.Y.Z/`.

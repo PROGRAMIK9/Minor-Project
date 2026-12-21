@@ -6,7 +6,7 @@ import type { ApiEvent } from "./api";
  * Visitor identity and presence.
  *
  * Every client picks a name and colour at the store entrance. That pair is the
- * client's *origin* (SpatialTwin-IoT, Sec. III): it is attached to presence
+ * client's *origin* (PipeLab paper, Sec. III): it is attached to presence
  * events so each view can show who else is in the project and what they hold.
  * Presence rides the existing v1 WebSocket envelope; the service already
  * relays client events to every subscriber, so no backend change is needed.

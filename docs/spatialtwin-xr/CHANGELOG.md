@@ -1,4 +1,4 @@
-# Changelog · SpatialTwin-IoT: Consistent Multi-Client Digital Twins of Fluid Assemblies, from Emulated Sensors to Augmented-Reality Assembly
+# Changelog · SpatialTwin-XR: One Consistent Digital Twin of Fluid Assemblies Across Web, Sensor, and Extended-Reality Clients
 
 ## v0.1.1 · 2026-12-21 · draft
 

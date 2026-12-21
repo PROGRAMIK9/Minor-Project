@@ -1,6 +1,6 @@
 # PipeLab Supermarket
 
-PipeLab is a browser-based plumbing network editor and digital twin prototype. It is the Web3D client tier of the **SpatialTwin-IoT** framework (paper in [`docs/paper`](docs/paper)). The scene renderer is kept separate from the domain model and hydraulic graph, so other clients, including AR/MR viewers, can use the same project state later.
+PipeLab is a browser-based plumbing network editor and digital twin prototype. It is described in two papers: **PipeLab**, on the web twin ([`docs/pipelab`](docs/pipelab)), and **SpatialTwin-XR**, on the full system with extended-reality clients ([`docs/spatialtwin-xr`](docs/spatialtwin-xr)). The scene renderer is kept separate from the domain model and hydraulic graph, so other clients, including AR/MR viewers, can use the same project state later.
 
 The interface is styled as a fluid-parts supermarket that every visitor shares:
 
@@ -21,7 +21,8 @@ Component add, update and remove events are applied in place. Earlier, every eve
 | `src/` | React Three Fiber front end (domain, scene, state, services, ui) |
 | `backend/` | FastAPI service, persistence, simulator, WebSocket events |
 | `simulation/` | Benchmark harness and results for experiments E1–E7 ([README](simulation/README.md)) |
-| `docs/paper/` | SpatialTwin-IoT paper source, PDF, figures and drafts ([README](docs/README.md)) |
+| `docs/pipelab/` | PipeLab paper: the web twin, no XR ([README](docs/README.md)) |
+| `docs/spatialtwin-xr/` | SpatialTwin-XR paper: the full system with the XR assembly guide |
 
 ## Architecture
 

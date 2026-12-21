@@ -107,7 +107,7 @@ export function Gate({ onClose }: { onClose?: () => void }) {
         {Array.from({ length: 7 }, (_, i) => <i key={i} />)}
       </div>
       <div className="gate-inner">
-        <p className="gate-eyebrow">SpatialTwin-IoT · Web3D digital twin</p>
+        <p className="gate-eyebrow">Web3D digital twin of fluid networks</p>
         <h1 id="gate-title" className="gate-title">
           <span>PipeLab</span>
           <span>Supermarket</span>
@@ -407,8 +407,8 @@ export function Directory({ onClose }: { onClose: () => void }) {
           ))}
         </div>
         <p className="directory-foot">
-          From <cite>SpatialTwin-IoT: A Bidirectional Web3D Digital-Twin Framework
-          for Smart Fluid Systems</cite> (docs/paper). Lab numbers are lower bounds,
+          From <cite>PipeLab: A Multi-Client Web3D Digital Twin for Fluid
+          Networks</cite> (docs/pipelab). Lab numbers are lower bounds,
           not field results.
         </p>
       </div>

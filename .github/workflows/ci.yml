@@ -45,8 +45,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - { doc: paper, main: Minor_Project }
-          - { doc: journal, main: SpatialTwin-IoT_journal }
+          - { doc: pipelab, main: PipeLab }
+          - { doc: spatialtwin-xr, main: SpatialTwin-XR }
     steps:
       - uses: actions/checkout@v4
       - name: Numbers match simulation/results
