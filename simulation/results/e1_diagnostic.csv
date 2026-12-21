@@ -1,0 +1,2 @@
+pressure,message,recommendation,leak_kinds
+40,All connected components are within their pressure ratings.,System operating within rated limits.,outlet
