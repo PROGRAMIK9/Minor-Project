@@ -8,6 +8,7 @@ import {
   VISITOR_COLORS,
 } from "../services/presence";
 import { hasVariants, variantFor } from "../domain/materials";
+import type { ComponentEntity } from "../domain/types";
 
 /* --------------------------------------------------------------------------
    Barcode: bars derived from the text's character codes, so every SKU and
@@ -410,6 +411,80 @@ export function Directory({ onClose }: { onClose: () => void }) {
           for Smart Fluid Systems</cite> (docs/paper). Lab numbers are lower bounds,
           not field results.
         </p>
+      </div>
+    </div>
+  );
+}
+
+// ---- Edit conflict ----------------------------------------------------------
+// Shown when a save is refused because someone else changed the part first
+// (HTTP 412). Nothing is overwritten until the visitor picks a version.
+const CONFLICT_FIELDS: { key: keyof ComponentEntity; label: string }[] = [
+  { key: "name", label: "Name" },
+  { key: "open", label: "Valve" },
+  { key: "opening", label: "Opening" },
+  { key: "material", label: "Material" },
+  { key: "diameter", label: "Size" },
+  { key: "fluid", label: "Fluid" },
+  { key: "ageDays", label: "Age" },
+  { key: "position", label: "Position" },
+  { key: "rotation3", label: "Rotation" },
+];
+
+const show = (key: keyof ComponentEntity, value: unknown) => {
+  if (key === "open") return value ? "open" : "closed";
+  if (key === "opening") return `${Math.round(Number(value ?? 1) * 100)}%`;
+  if (key === "ageDays") return `${value ?? 0} days`;
+  if (Array.isArray(value)) return value.map((n) => Number(n).toFixed(2)).join(", ");
+  return String(value ?? "none");
+};
+
+const since = (at: number) => {
+  const s = Math.max(0, Math.round((Date.now() - at) / 1000));
+  return s < 60 ? `${s} s ago` : `${Math.round(s / 60)} min ago`;
+};
+
+export function ConflictTag() {
+  const conflict = useStore((s) => s.conflict);
+  const resolve = useStore((s) => s.resolveConflict);
+  if (!conflict) return null;
+  const { current, mine, by, at } = conflict;
+  const changed = CONFLICT_FIELDS.filter(({ key }) =>
+    JSON.stringify(current[key]) !== JSON.stringify(mine[key])
+  );
+  return (
+    <div className="conflict-tag" role="alertdialog" aria-labelledby="conflict-title">
+      <p className="conflict-eyebrow">
+        Changed by {by} · {since(at)}
+      </p>
+      <h2 id="conflict-title">
+        {current.name} changed while you were editing it
+      </h2>
+      {changed.length > 0
+        ? (
+          <table>
+            <thead>
+              <tr><th /><th>Theirs</th><th>Yours</th></tr>
+            </thead>
+            <tbody>
+              {changed.map(({ key, label }) => (
+                <tr key={key}>
+                  <th scope="row">{label}</th>
+                  <td>{show(key, current[key])}</td>
+                  <td>{show(key, mine[key])}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )
+        : <p className="conflict-note">Both versions now match.</p>}
+      <div className="conflict-actions">
+        <button type="button" onClick={() => resolve("theirs")} autoFocus>
+          Keep theirs
+        </button>
+        <button type="button" className="primary" onClick={() => resolve("mine")}>
+          Save mine over it
+        </button>
       </div>
     </div>
   );

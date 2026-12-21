@@ -51,6 +51,7 @@ import {
   Directory,
   Gate,
   PresenceStack,
+  ConflictTag,
   Receipt,
   skuFor,
   Ticker,
@@ -569,6 +570,7 @@ export default function App() {
               </div>
             )}
             {apiError && <div className="api-error">{apiError}</div>}
+            <ConflictTag />
           </div>
 
           <footer className="status-strip">

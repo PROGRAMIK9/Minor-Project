@@ -18,7 +18,7 @@ import {
 } from "../domain/placement";
 import type { PlacementProbe, PlacementSnap } from "../domain/placement";
 import * as THREE from "three";
-import { projectApi } from "../services/api";
+import { clientId, ConflictError, projectApi } from "../services/api";
 import { usePresence } from "../services/presence";
 import type { SimulatedLeak } from "../services/api";
 import { storeAsset } from "../services/assetStorage";
@@ -269,6 +269,18 @@ type Store = {
   stopSimulation: () => void;
   reset: () => Promise<void>;
   toggleValve: (id: string) => void;
+  /** Set when a save was refused because someone else changed the part first (HTTP 412). */
+  conflict: EditConflict | null;
+  /** Keep the stored version, or save mine on top of it. */
+  resolveConflict: (choice: "theirs" | "mine") => void;
+  /** "live" once the socket has replayed what it missed; "reconnecting" while it is down. */
+  feed: "live" | "reconnecting" | "offline";
+};
+export type EditConflict = {
+  current: ComponentEntity;
+  mine: ComponentEntity;
+  by: string;
+  at: number;
 };
 const readyDiagnostic: Diagnostic = {
   rootCause: null,
@@ -276,13 +288,38 @@ const readyDiagnostic: Diagnostic = {
   message: "Ready to simulate.",
   recommendation: "",
 };
-const syncError = (set: (partial: Partial<Store>) => void, error: unknown) =>
+const syncError = (set: (partial: Partial<Store>) => void, error: unknown) => {
+  if (error instanceof ConflictError) {
+    // Not a failure of the service: someone else saved first. Ask the user.
+    set({
+      conflict: {
+        current: error.current,
+        mine: error.mine,
+        by: error.current.origin?.name || "Another visitor",
+        at: Date.now(),
+      },
+    });
+    return;
+  }
   set({
     apiStatus: "error",
     apiError: error instanceof Error
       ? error.message
       : "Unable to reach PipeLab API",
   });
+};
+/** Keep live simulation readings when a stored copy of a part replaces ours. */
+const withReadings = (incoming: ComponentEntity, local?: ComponentEntity) =>
+  local
+    ? {
+      ...incoming,
+      pressure: local.pressure,
+      flow: local.flow,
+      status: local.status,
+      health: local.health,
+      lifeDays: local.lifeDays,
+    }
+    : incoming;
 export const useStore = create<Store>((set, get) => ({
   components: initial,
   connections: initialConnections,
@@ -303,6 +340,35 @@ export const useStore = create<Store>((set, get) => ({
   perf: { fps: 0, calls: 0, triangles: 0, dpr: 1 },
   customAssets: [],
   activeCustom: null,
+  conflict: null,
+  feed: "offline",
+  resolveConflict: (choice) => {
+    const conflict = get().conflict;
+    if (!conflict) return;
+    set({ conflict: null });
+    const local = get().components.find((c) => c.id === conflict.current.id);
+    if (choice === "theirs") {
+      set({
+        components: get().components.map((c) =>
+          c.id === conflict.current.id ? withReadings(conflict.current, local) : c
+        ),
+      });
+      return;
+    }
+    // Re-apply my edit on top of the revision I have now seen.
+    const mine = { ...conflict.mine, revision: conflict.current.revision };
+    set({
+      components: get().components.map((c) =>
+        c.id === mine.id ? withReadings(mine, local) : c
+      ),
+    });
+    const projectId = get().projectId;
+    if (projectId) {
+      void projectApi.updateComponent(projectId, mine).catch((error) =>
+        syncError(set, error)
+      );
+    }
+  },
   initialize: async () => {
     try {
       const project = await projectApi.getOrCreateProject();
@@ -394,14 +460,28 @@ export const useStore = create<Store>((set, get) => ({
         apiStatus: "connected",
         apiError: null,
       });
-      projectApi.subscribe(
-        project.id,
-        (event) => {
+      projectApi.subscribe(project.id, projectApi.seqOf(hydrated), {
+        onOpen: () => usePresence.getState().join(project.id),
+        onStatus: (feed) =>
+          set(
+            feed === "live"
+              ? { feed, apiStatus: "connected", apiError: null }
+              : {
+                feed,
+                apiStatus: "connecting",
+                apiError: "Reconnecting. Changes made meanwhile will be replayed.",
+              },
+          ),
+        onEvent: (event) => {
           if (event.type === "presence" || event.type === "presence_leave") {
             usePresence.getState().receive(event);
             return;
           }
-          usePresence.getState().record(event.type.replace(/_/g, " "), "service");
+          const own = event.origin?.client_id === clientId();
+          usePresence.getState().record(
+            event.type.replace(/_/g, " "),
+            own ? "you" : event.origin?.name || "service",
+          );
           // Apply component payloads in place instead of re-fetching the whole
           // project (paper E4: 6.3 ms vs 132.8 ms median at 50 clients).
           if (
@@ -412,21 +492,17 @@ export const useStore = create<Store>((set, get) => ({
               event.payload as unknown as Parameters<typeof projectApi.fromComponent>[0],
             );
             const current = get().components;
-            const known = current.find((c) => c.id === incoming.id);
+            const local = current.find((c) => c.id === incoming.id);
             set({
-              components: known
+              components: local
                 ? current.map((c) =>
-                  c.id === incoming.id
-                    ? {
-                      ...incoming,
-                      // Keep live simulation readings; the stored row has none.
-                      pressure: c.pressure,
-                      flow: c.flow,
-                      status: c.status,
-                      health: c.health,
-                      lifeDays: c.lifeDays,
-                    }
-                    : c
+                  c.id !== incoming.id
+                    ? c
+                    // Our own echo: local state is already ahead (a drag may
+                    // have moved on), so only take the new revision.
+                    : own
+                    ? { ...c, revision: incoming.revision, origin: incoming.origin }
+                    : withReadings(incoming, c)
                 )
                 : [...current, incoming],
             });
@@ -455,15 +531,24 @@ export const useStore = create<Store>((set, get) => ({
             });
             return;
           }
+          if (event.type === "project_reset" && event.payload) {
+            set({
+              ...projectApi.fromProject(
+                event.payload as unknown as Parameters<typeof projectApi.fromProject>[0],
+              ),
+              selected: null,
+              conflict: null,
+            });
+            return;
+          }
+          if (event.type === "project_updated" && event.payload) {
+            const { source_pressure } = event.payload as unknown as { source_pressure?: number };
+            if (typeof source_pressure === "number") set({ pressure: source_pressure });
+            return;
+          }
           void applyProject();
         },
-        () =>
-          set({
-            apiStatus: "error",
-            apiError: "The project event socket disconnected.",
-          }),
-        () => usePresence.getState().join(project.id),
-      );
+      });
     } catch (error) {
       syncError(set, error);
     }
@@ -1059,3 +1144,9 @@ export const useStore = create<Store>((set, get) => ({
     }
   },
 }));
+
+// Dev builds expose the store so end-to-end scripts can drive it without
+// clicking through the 3D canvas. Production builds strip this block.
+if (import.meta.env.DEV && typeof window !== "undefined") {
+  (window as unknown as { __pipelab?: typeof useStore }).__pipelab = useStore;
+}

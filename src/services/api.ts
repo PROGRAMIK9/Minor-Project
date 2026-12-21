@@ -7,6 +7,7 @@ const defaultApiUrl = typeof window === 'undefined'
 const baseUrl = (import.meta.env.VITE_API_URL ?? defaultApiUrl).replace(/\/$/, '');
 const socketUrl = baseUrl.replace(/^http/, 'ws');
 let socket: WebSocket | null = null;
+let closeSubscription: (() => void) | null = null;
 const seedsInProgress = new Map<string, Promise<void>>();
 
 type ApiComponent = Omit<ComponentEntity, 'maxPressure' | 'pressureLoss' | 'flowResistance' | 'pressure' | 'flow' | 'status'> & {
@@ -15,11 +16,38 @@ type ApiComponent = Omit<ComponentEntity, 'maxPressure' | 'pressureLoss' | 'flow
   properties?: Record<string, unknown>;
 };
 type ApiConnection = { id: string; from_component: string; from_port: string; to_component: string; to_port: string };
-type ApiProject = { id: string; name: string; source_pressure: number; components: ApiComponent[]; connections: ApiConnection[] };
+type ApiProject = { id: string; name: string; source_pressure: number; seq?: number; components: ApiComponent[]; connections: ApiConnection[] };
 type ApiDiagnostic = { root_cause: ApiComponent | null; secondary_effects: ApiComponent[]; message: string; recommendation: string };
 type ApiSimulation = { components: ApiComponent[]; diagnostic: ApiDiagnostic; leaks?: SimulatedLeak[] };
 export type SimulatedLeak = { component_id: string; port_id: string; position: [number, number, number]; pressure: number; kind?: 'leak' | 'outlet' | 'break' };
-export type ApiEvent = { version?: number; type: string; project_id?: string; payload?: ApiSimulation };
+/** Who made a change: sent as X-Client-* headers, echoed in every event and part. */
+export type Origin = { client_id?: string; kind?: 'web' | 'unity' | 'sensor' | 'script'; name?: string };
+/** Envelope v2: seq is the per-project order; presence events carry seq null. */
+export type ApiEvent = {
+  version?: number; type: string; project_id?: string; seq?: number | null; origin?: Origin; ts?: number;
+  payload?: ApiSimulation;
+};
+
+let identity = { id: 'anonymous', name: '' };
+/** Identify this browser on every write, so peers see who changed what. */
+export function setClientIdentity(id: string, name: string) { identity = { id, name }; }
+export const clientId = () => identity.id;
+const identityHeaders = (): Record<string, string> => ({
+  'X-Client-Id': identity.id,
+  'X-Client-Kind': 'web',
+  // Header values must be Latin-1; the API decodes this.
+  'X-Client-Name': encodeURIComponent(identity.name),
+});
+
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string, readonly detail?: unknown) { super(message); }
+}
+/** A write was made from an older copy of the part than the one stored (HTTP 412). */
+export class ConflictError extends ApiError {
+  constructor(readonly current: ComponentEntity, readonly mine: ComponentEntity) {
+    super(412, `${current.name} changed since you last read it.`);
+  }
+}
 
 const fromApi = (component: ApiComponent): ComponentEntity => ({
   // Stored properties first, so fresh top-level values (e.g. simulated health) win.
@@ -69,12 +97,70 @@ const toApi = (component: ComponentEntity) => ({
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${baseUrl}${path}`, { headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) }, ...init });
+    response = await fetch(`${baseUrl}${path}`, {
+      ...init,
+      headers: { 'Content-Type': 'application/json', ...identityHeaders(), ...(init?.headers ?? {}) },
+    });
   } catch {
     throw new Error(`Can't reach the PipeLab API at ${baseUrl}. Start it with docker compose up (see README).`);
   }
-  if (!response.ok) throw new Error(`API ${response.status}: ${await response.text()}`);
+  if (!response.ok) {
+    const text = await response.text();
+    let detail: unknown = text;
+    try { detail = (JSON.parse(text) as { detail?: unknown }).detail; } catch { /* plain text */ }
+    throw new ApiError(response.status, `API ${response.status}: ${typeof detail === 'string' ? detail : text}`, detail);
+  }
   return response.json() as Promise<T>;
+}
+
+// ---- conditional writes ------------------------------------------------------
+// Writes to one part run one at a time. Each carries If-Match with the revision
+// the edit was made from. When an earlier write of ours moved the part from r to
+// r+1, a later edit made from r is ours too, so it is sent against r+1: only a
+// change by someone else can cause a 412.
+const writeQueues = new Map<string, Promise<unknown>>();
+const ownRevisions = new Map<string, Map<number, number>>();
+
+function enqueue<T>(key: string, job: () => Promise<T>): Promise<T> {
+  const next = (writeQueues.get(key) ?? Promise.resolve()).catch(() => undefined).then(job);
+  writeQueues.set(key, next);
+  void next.catch(() => undefined).finally(() => { if (writeQueues.get(key) === next) writeQueues.delete(key); });
+  return next;
+}
+
+function latestOwnRevision(componentId: string, revision: number) {
+  const chain = ownRevisions.get(componentId);
+  let current = revision;
+  for (let hops = 0; chain?.has(current) && hops < 10_000; hops += 1) current = chain.get(current)!;
+  return current;
+}
+
+function rememberOwnWrite(componentId: string, from: number, to: number) {
+  const chain = ownRevisions.get(componentId) ?? new Map<number, number>();
+  chain.set(from, to);
+  ownRevisions.set(componentId, chain);
+}
+
+export const writeConflicts = { latestOwnRevision, rememberOwnWrite, reset: () => ownRevisions.clear() };
+
+async function putComponent(projectId: string, component: ComponentEntity): Promise<ComponentEntity> {
+  return enqueue(component.id, async () => {
+    const base = component.revision == null ? null : latestOwnRevision(component.id, component.revision);
+    try {
+      const saved = await request<ApiComponent>(`/projects/${projectId}/components/${component.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(toApi(component)),
+        headers: base == null ? {} : { 'If-Match': `"${base}"` },
+      });
+      if (base != null && saved.revision != null) rememberOwnWrite(component.id, base, saved.revision);
+      return fromApi(saved);
+    } catch (error) {
+      const current = (error instanceof ApiError && error.status === 412)
+        ? (error.detail as { current?: ApiComponent } | undefined)?.current : undefined;
+      if (current) throw new ConflictError(fromApi(current), component);
+      throw error;
+    }
+  });
 }
 
 export const projectApi = {
@@ -120,23 +206,57 @@ export const projectApi = {
   async addComponent(projectId: string, component: ComponentEntity) { return request(`/projects/${projectId}/components`, { method: 'POST', body: JSON.stringify(toApi(component)) }); },
   async addConnection(projectId: string, connection: Connection) { return request(`/projects/${projectId}/connections`, { method: 'POST', body: JSON.stringify(toApiConnection(connection)) }); },
   async deleteConnection(projectId: string, connectionId: string) { return request(`/projects/${projectId}/connections/${connectionId}`, { method: 'DELETE' }); },
-  async updateComponent(projectId: string, component: ComponentEntity) { return request(`/projects/${projectId}/components/${component.id}`, { method: 'PUT', body: JSON.stringify(toApi(component)) }); },
+  /** Save a part. Rejects with ConflictError when someone else changed it first. */
+  async updateComponent(projectId: string, component: ComponentEntity) { return putComponent(projectId, component); },
   async deleteComponent(projectId: string, componentId: string) { return request(`/projects/${projectId}/components/${componentId}`, { method: 'DELETE' }); },
-  subscribe(projectId: string, onEvent: (event: ApiEvent) => void, onError: () => void, onOpen?: () => void) {
-    socket?.close();
-    socket = new WebSocket(`${socketUrl}/ws/projects/${projectId}`);
-    socket.onmessage = event => onEvent(JSON.parse(event.data) as ApiEvent);
-    socket.onerror = onError;
-    socket.onopen = () => onOpen?.();
-    return () => { socket?.close(); socket = null; };
+  /**
+   * Follow a project's events in order. `since` is the seq the caller's snapshot
+   * reflects. A dropped socket reconnects with ?since=<last seen seq>, and the
+   * service replays the gap before going live, so no change is missed.
+   */
+  subscribe(projectId: string, since: number, handlers: {
+    onEvent: (event: ApiEvent) => void;
+    onStatus: (status: 'live' | 'reconnecting') => void;
+    onOpen?: () => void;
+  }) {
+    closeSubscription?.();
+    let lastSeq = since;
+    let attempt = 0;
+    let closed = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const open = () => {
+      const current = new WebSocket(`${socketUrl}/ws/projects/${projectId}?since=${lastSeq}`);
+      socket = current;
+      current.onopen = () => { attempt = 0; handlers.onOpen?.(); };
+      current.onmessage = (message) => {
+        const event = JSON.parse(message.data) as ApiEvent;
+        if (event.type === 'replay_complete') { handlers.onStatus('live'); return; }
+        if (typeof event.seq === 'number') {
+          if (event.seq <= lastSeq) return; // already applied
+          lastSeq = event.seq;
+        }
+        handlers.onEvent(event);
+      };
+      current.onclose = () => {
+        if (closed || socket !== current) return;
+        handlers.onStatus('reconnecting');
+        attempt += 1;
+        retry = setTimeout(open, Math.min(10_000, 500 * 2 ** Math.min(attempt, 5)));
+      };
+    };
+    open();
+    const close = () => { closed = true; clearTimeout(retry); socket?.close(); socket = null; };
+    closeSubscription = close;
+    return close;
   },
-  /** Send a client event in the v1 envelope; the service relays it to every subscriber. */
+  /** Send a client event (presence); the service relays it to every subscriber without storing it. */
   send(projectId: string, type: string, payload: Record<string, unknown>) {
     if (socket?.readyState !== WebSocket.OPEN) return false;
-    socket.send(JSON.stringify({ version: 1, type, project_id: projectId, payload }));
+    socket.send(JSON.stringify({ version: 2, type, project_id: projectId, payload }));
     return true;
   },
   fromComponent(component: ApiComponent) { return fromApi(component); },
   fromSimulation(result: ApiSimulation) { return fromApiSimulation(result); },
   fromProject(project: ApiProject) { return { components: project.components.map(fromApi), connections: project.connections.map(fromApiConnection), pressure: project.source_pressure }; },
+  seqOf(project: ApiProject) { return project.seq ?? 0; },
 };

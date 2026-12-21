@@ -46,6 +46,10 @@ export interface ComponentEntity {
   health?: number;
   lifeDays?: number;
   customAssetId?: string;
+  /** Server revision this copy reflects; sent back as If-Match. */
+  revision?: number;
+  /** Who wrote that revision. */
+  origin?: { client_id?: string; kind?: string; name?: string };
 }
 export interface CustomAsset {
   id: string;

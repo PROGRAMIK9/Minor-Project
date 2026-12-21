@@ -58,7 +58,17 @@ Current milestone uses a simplified deterministic pressure loss per component an
 
 ## API and event architecture
 
-Projects persist actual components, port definitions, connections, pressure inputs, simulation results, failures, and events. Core endpoints: `POST/GET /projects`, `GET/PUT /projects/{id}`, component create/update/delete routes, `POST /projects/{id}/simulate`, `/reset`, diagnostics, and asset create/list/read routes. A client joins `/ws/projects/{id}`. Events use `{version, type, project_id, payload}`; the API broadcasts authoritative mutation and simulation events to connected clients. Before multi-worker deployment, move broadcast fanout to Redis pub/sub and add authentication, event sequencing and reconnect snapshots.
+Projects persist components, port definitions, connections, pressure inputs, simulation results and an ordered event log. The full contract is [`shared/openapi.json`](shared/openapi.json); CI fails if it falls out of date (`python scripts/export_openapi.py`).
+
+**One authoritative state, in order.** Every change is stored together with the next per-project sequence number in the same transaction, then broadcast as envelope v2: `{version: 2, type, project_id, seq, origin, ts, payload}`. `GET /projects/{id}` returns the `seq` the snapshot reflects. A client subscribes with `/ws/projects/{id}?since=<seq>`, receives every event it missed, then `replay_complete`, then live events. The web client reconnects with backoff and replays the gap, so no change is lost while a socket is down.
+
+**No silent overwrites.** Each part has a `revision` (also sent as `ETag`). Send `If-Match: <revision>` with `PUT` or `PATCH /projects/{id}/components/{cid}`; a write from an older copy gets **412** with the current part. The web app then asks the user to keep the other version or save theirs over it. `PATCH` changes only the fields given and merges `properties`.
+
+**Field ownership.** Requests identify themselves with `X-Client-Id`, `X-Client-Kind` (`web`, `unity`, `sensor`, `script`) and `X-Client-Name`; every part and event records that origin. Telemetry fields (`measured_pressure`, `measured_flow`, `pulse_count`, `quality`, `measured_at`, `sensor_seq`) may only be written by a `sensor`, and a sensor may write nothing else (**403**). A user's full-row `PUT` keeps the stored readings.
+
+**Broadcast isolation.** Each socket has its own bounded queue and sender; a write never waits on a socket, and a socket that stalls or dies is dropped without failing the write. A dropped client replays from its last `seq`. Over the socket, clients may only relay presence events, which are not stored.
+
+**Access.** `PIPELAB_TOKEN` requires `Authorization: Bearer <token>` on REST and `?token=` on the socket; `PIPELAB_CORS_ORIGINS` limits browser origins. Both are open when unset, for local development.
 
 ## Adding a component
 

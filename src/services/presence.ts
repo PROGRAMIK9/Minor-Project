@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { projectApi } from "./api";
+import { projectApi, setClientIdentity } from "./api";
 import type { ApiEvent } from "./api";
 
 /**
@@ -162,6 +162,16 @@ export const usePresence = create<PresenceState>((set, get) => ({
     }
   },
 }));
+
+// Every write carries who made it. Before the visitor enters a name, writes are
+// still attributed to a stable per-tab id rather than to nobody.
+const tabId = `tab-${newId()}`;
+const syncIdentity = (visitor: Visitor | null) =>
+  setClientIdentity(visitor?.id ?? tabId, visitor?.name ?? "");
+syncIdentity(usePresence.getState().visitor);
+usePresence.subscribe((state, previous) => {
+  if (state.visitor !== previous.visitor) syncIdentity(state.visitor);
+});
 
 /** Heartbeat + expiry loop. Returns a cleanup function. */
 export function startPresenceLoop() {

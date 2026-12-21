@@ -1162,3 +1162,67 @@ textarea.input { height: auto; padding: var(--sp-2); resize: vertical; }
   .ticker-track, .gate-lights i, .receipt-wrap { animation: none; }
   .hotbar-slot, .gate-enter, .gate-swatches i, .btn { transition: none; }
 }
+
+/* ---- edit conflict: a shelf tag pinned over the viewport ---------------- */
+.conflict-tag {
+  position: absolute;
+  left: 50%;
+  bottom: var(--sp-4, 24px);
+  z-index: 4;
+  width: min(420px, calc(100% - 32px));
+  transform: translateX(-50%);
+  padding: 14px 16px 12px;
+  background: var(--tag);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  box-shadow: 6px 6px 0 var(--ink);
+  font-family: var(--font-sans);
+  animation: conflict-in 180ms ease-out;
+}
+.conflict-eyebrow {
+  margin: 0 0 4px;
+  font: 600 10px/1.4 var(--font-mono);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.conflict-tag h2 {
+  margin: 0 0 10px;
+  font-size: 17px;
+  line-height: 1.2;
+  font-weight: 800;
+  font-stretch: 85%;
+}
+.conflict-tag table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 500 11px/1.5 var(--font-mono);
+}
+.conflict-tag th, .conflict-tag td {
+  padding: 3px 6px 3px 0;
+  text-align: left;
+  border-top: 1px dashed rgba(14, 16, 18, .35);
+}
+.conflict-tag thead th { border-top: 0; font-weight: 700; }
+.conflict-tag tbody th { font-weight: 600; }
+.conflict-tag td:last-child { text-decoration: underline; text-decoration-thickness: 2px; }
+.conflict-note { margin: 0; font-size: 13px; }
+.conflict-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+.conflict-actions button {
+  padding: 7px 12px;
+  border: 2px solid var(--ink);
+  border-radius: 3px;
+  background: var(--shelf);
+  color: var(--ink);
+  font: 700 12px/1 var(--font-sans);
+  cursor: pointer;
+}
+.conflict-actions button.primary { background: var(--ink); color: var(--tag); }
+.conflict-actions button:focus-visible { outline: 3px solid var(--aisle); outline-offset: 2px; }
+@keyframes conflict-in { from { transform: translate(-50%, 8px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .conflict-tag { animation: none; } }
