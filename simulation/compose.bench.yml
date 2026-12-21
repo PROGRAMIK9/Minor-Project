@@ -11,3 +11,4 @@ services:
     volumes:
       # Relative to the first compose file, which is the repo root.
       - ./backend/app:/app/app:ro
+      - ./shared:/app/shared:ro

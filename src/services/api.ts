@@ -1,7 +1,10 @@
 import type { ComponentEntity, Connection } from '../domain/types';
 import type { Diagnostic } from '../domain/simulation';
 
-const baseUrl = (import.meta.env.VITE_API_URL ?? `${window.location.protocol}//${window.location.hostname}:8000`).replace(/\/$/, '');
+const defaultApiUrl = typeof window === 'undefined'
+  ? 'http://localhost:8000'
+  : `${window.location.protocol}//${window.location.hostname}:8000`;
+const baseUrl = (import.meta.env.VITE_API_URL ?? defaultApiUrl).replace(/\/$/, '');
 const socketUrl = baseUrl.replace(/^http/, 'ws');
 let socket: WebSocket | null = null;
 const seedsInProgress = new Map<string, Promise<void>>();
@@ -13,11 +16,14 @@ type ApiComponent = Omit<ComponentEntity, 'maxPressure' | 'pressureLoss' | 'flow
 };
 type ApiConnection = { id: string; from_component: string; from_port: string; to_component: string; to_port: string };
 type ApiProject = { id: string; name: string; source_pressure: number; components: ApiComponent[]; connections: ApiConnection[] };
-type ApiSimulation = { components: ApiComponent[]; diagnostic: Diagnostic; leaks?: SimulatedLeak[] };
+type ApiDiagnostic = { root_cause: ApiComponent | null; secondary_effects: ApiComponent[]; message: string; recommendation: string };
+type ApiSimulation = { components: ApiComponent[]; diagnostic: ApiDiagnostic; leaks?: SimulatedLeak[] };
 export type SimulatedLeak = { component_id: string; port_id: string; position: [number, number, number]; pressure: number; kind?: 'leak' | 'outlet' | 'break' };
 export type ApiEvent = { version?: number; type: string; project_id?: string; payload?: ApiSimulation };
 
 const fromApi = (component: ApiComponent): ComponentEntity => ({
+  // Stored properties first, so fresh top-level values (e.g. simulated health) win.
+  ...(component.properties ?? {}),
   ...component,
   maxPressure: component.max_pressure,
   pressureLoss: component.pressure_loss,
@@ -25,7 +31,17 @@ const fromApi = (component: ApiComponent): ComponentEntity => ({
   pressure: Number(component.pressure ?? 0),
   flow: Number(component.flow ?? 0),
   status: component.status ?? 'normal',
-  ...(component.properties ?? {}),
+});
+const fromApiDiagnostic = (diagnostic: ApiDiagnostic): Diagnostic => ({
+  rootCause: diagnostic.root_cause ? fromApi(diagnostic.root_cause) : null,
+  secondaryEffects: (diagnostic.secondary_effects ?? []).map(fromApi),
+  message: diagnostic.message,
+  recommendation: diagnostic.recommendation,
+});
+const fromApiSimulation = (result: ApiSimulation) => ({
+  components: result.components.map(fromApi),
+  diagnostic: fromApiDiagnostic(result.diagnostic),
+  leaks: result.leaks ?? [],
 });
 const fromApiConnection = (connection: ApiConnection): Connection => ({
   id: connection.id,
@@ -43,14 +59,20 @@ const toApiConnection = (connection: Connection) => ({
 });
 const toApi = (component: ComponentEntity) => ({
   ...component,
-  properties: { rotation3: component.rotation3, fluid: component.fluid, ageDays: component.ageDays, health: component.health, lifeDays: component.lifeDays, customAssetId: component.customAssetId },
+  // health and lifeDays are simulation outputs; persisting them would let stale values shadow new results.
+  properties: { rotation3: component.rotation3, fluid: component.fluid, ageDays: component.ageDays, customAssetId: component.customAssetId },
   max_pressure: component.maxPressure,
   pressure_loss: component.pressureLoss,
   flow_resistance: component.flowResistance,
 });
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${baseUrl}${path}`, { headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) }, ...init });
+  let response: Response;
+  try {
+    response = await fetch(`${baseUrl}${path}`, { headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) }, ...init });
+  } catch {
+    throw new Error(`Can't reach the PipeLab API at ${baseUrl}. Start it with docker compose up (see README).`);
+  }
   if (!response.ok) throw new Error(`API ${response.status}: ${await response.text()}`);
   return response.json() as Promise<T>;
 }
@@ -91,8 +113,7 @@ export const projectApi = {
     return task;
   },
   async simulate(projectId: string, pressure: number) {
-    const result = await request<ApiSimulation>(`/projects/${projectId}/simulate`, { method: 'POST', body: JSON.stringify({ source_pressure: pressure }) });
-    return { components: result.components.map(fromApi), diagnostic: result.diagnostic, leaks: result.leaks ?? [] };
+    return fromApiSimulation(await request<ApiSimulation>(`/projects/${projectId}/simulate`, { method: 'POST', body: JSON.stringify({ source_pressure: pressure }) }));
   },
   async reset(projectId: string) { return request<ApiProject>(`/projects/${projectId}/reset`, { method: 'POST' }); },
   async updatePressure(projectId: string, pressure: number) { return request(`/projects/${projectId}`, { method: 'PUT', body: JSON.stringify({ source_pressure: pressure }) }); },
@@ -116,5 +137,6 @@ export const projectApi = {
     return true;
   },
   fromComponent(component: ApiComponent) { return fromApi(component); },
+  fromSimulation(result: ApiSimulation) { return fromApiSimulation(result); },
   fromProject(project: ApiProject) { return { components: project.components.map(fromApi), connections: project.connections.map(fromApiConnection), pressure: project.source_pressure }; },
 };

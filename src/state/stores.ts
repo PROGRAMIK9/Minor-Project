@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { catalog } from "../domain/catalog";
+import { catalog, defaultPressureLoss } from "../domain/catalog";
 import type { Diagnostic } from "../domain/simulation";
 import type {
   ComponentEntity,
@@ -446,23 +446,11 @@ export const useStore = create<Store>((set, get) => ({
             return;
           }
           if (event.type === "simulation_completed" && event.payload) {
+            const result = projectApi.fromSimulation(event.payload);
             set({
-              components: event.payload.components.map((component) => ({
-                ...component,
-                maxPressure: component.max_pressure,
-                pressureLoss: component.pressure_loss,
-                flowResistance: component.flow_resistance,
-                pressure: Number(component.pressure ?? 0),
-                flow: Number(component.flow ?? 0),
-                status: component.status ??
-                  (Number(component.pressure ?? 0) >
-                      Number(component.max_pressure ?? 70)
-                    ? "failed"
-                    : "normal"),
-                ...(component.properties ?? {}),
-              })),
-              diagnostic: event.payload.diagnostic,
-              leaks: event.payload.leaks ?? [],
+              components: result.components,
+              diagnostic: result.diagnostic,
+              leaks: result.leaks,
               running: get().running,
             });
             return;
@@ -521,12 +509,7 @@ export const useStore = create<Store>((set, get) => ({
       diameter: Number(def.properties.diameter ?? .25),
       length: Number(def.properties.length ?? 1),
       maxPressure: custom?.maxPressure ?? Number(def.properties.maxPressure),
-      pressureLoss:
-        type === "pipe" || type === "curved-pipe" || type === "custom"
-          ? 2
-          : type === "valve"
-          ? 1
-          : 0,
+      pressureLoss: defaultPressureLoss(type),
       flowResistance: 1,
       open: true,
       opening: 1,

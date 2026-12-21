@@ -21,7 +21,9 @@ services:
       timeout: 3s
       retries: 10
   backend:
-    build: ./backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     environment:
       DATABASE_URL: postgresql+psycopg://pipelab:pipelab@postgres:5432/pipelab
       REDIS_URL: redis://redis:6379/0

@@ -1,0 +1,285 @@
+{
+  "$comment": "Single source of truth for parts, materials and sizes. Read by src/domain (TypeScript), backend/app/catalog.py (Python) and the Unity client. Port vectors default to the sign of the port position; diameters default to portDiameter.",
+  "version": 1,
+  "portDiameter": 0.25,
+  "referenceDiameter": 0.025,
+  "parts": [
+    {
+      "type": "pipe",
+      "name": "PVC Pipe",
+      "category": "Pipe",
+      "model": "pipe",
+      "ports": [
+        {
+          "id": "inlet",
+          "position": [
+            -1,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "outlet",
+          "position": [
+            1,
+            0,
+            0
+          ]
+        }
+      ],
+      "properties": {
+        "material": "PVC",
+        "maxPressure": 70,
+        "diameter": 0.25,
+        "length": 2,
+        "description": "Straight hollow tube that carries water between two fittings.",
+        "pressureLoss": 2
+      }
+    },
+    {
+      "type": "curved-pipe",
+      "name": "90° Elbow",
+      "category": "Pipe",
+      "model": "elbow",
+      "ports": [
+        {
+          "id": "inlet",
+          "position": [
+            -0.62,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "outlet",
+          "position": [
+            0,
+            0,
+            -0.62
+          ]
+        }
+      ],
+      "properties": {
+        "material": "PVC",
+        "maxPressure": 70,
+        "diameter": 0.25,
+        "length": 1.2,
+        "description": "A quarter turn elbow routes the pipe around a corner.",
+        "pressureLoss": 2
+      }
+    },
+    {
+      "type": "valve",
+      "name": "Ball Valve",
+      "category": "Valve",
+      "model": "valve",
+      "ports": [
+        {
+          "id": "inlet",
+          "position": [
+            -0.39,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "outlet",
+          "position": [
+            0.39,
+            0,
+            0
+          ]
+        }
+      ],
+      "properties": {
+        "material": "Brass",
+        "maxPressure": 150,
+        "opening": 1,
+        "description": "Opens or stops flow through a line.",
+        "pressureLoss": 1
+      }
+    },
+    {
+      "type": "tap",
+      "name": "Outlet Tap",
+      "category": "Device",
+      "model": "tap",
+      "ports": [
+        {
+          "id": "inlet",
+          "position": [
+            -0.5,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "outlet",
+          "position": [
+            0.34,
+            0,
+            0.23
+          ]
+        }
+      ],
+      "properties": {
+        "material": "Chrome",
+        "maxPressure": 120,
+        "description": "A terminal outlet that releases water from the network.",
+        "pressureLoss": 0
+      }
+    },
+    {
+      "type": "tank",
+      "name": "Pressure Tank",
+      "category": "Source",
+      "model": "tank",
+      "ports": [
+        {
+          "id": "inlet",
+          "position": [
+            0.59,
+            0,
+            1
+          ]
+        }
+      ],
+      "properties": {
+        "material": "Steel",
+        "maxPressure": 200,
+        "pressure": 40,
+        "description": "Pressurized water source for the network.",
+        "pressureLoss": 0
+      }
+    },
+    {
+      "type": "custom",
+      "name": "Custom object",
+      "category": "Custom",
+      "model": "custom",
+      "ports": [
+        {
+          "id": "inlet",
+          "position": [
+            -1,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "outlet",
+          "position": [
+            1,
+            0,
+            0
+          ]
+        }
+      ],
+      "properties": {
+        "material": "Steel",
+        "maxPressure": 100,
+        "diameter": 0.25,
+        "length": 1,
+        "description": "A user-defined inline component.",
+        "pressureLoss": 2
+      }
+    }
+  ],
+  "materials": [
+    {
+      "name": "PVC",
+      "color": "#dfe6e3",
+      "metalness": 0,
+      "roughness": 0.55,
+      "opacity": 1,
+      "basePressure": 70,
+      "hazenWilliamsC": 150
+    },
+    {
+      "name": "Copper",
+      "color": "#c27a4e",
+      "metalness": 0.95,
+      "roughness": 0.28,
+      "opacity": 1,
+      "basePressure": 200,
+      "hazenWilliamsC": 140
+    },
+    {
+      "name": "Brass",
+      "color": "#d9b25a",
+      "metalness": 0.9,
+      "roughness": 0.3,
+      "opacity": 1,
+      "basePressure": 150,
+      "hazenWilliamsC": 130
+    },
+    {
+      "name": "Steel",
+      "color": "#9aa7ab",
+      "metalness": 0.85,
+      "roughness": 0.38,
+      "opacity": 1,
+      "basePressure": 300,
+      "hazenWilliamsC": 120
+    },
+    {
+      "name": "Chrome",
+      "color": "#e9f0f2",
+      "metalness": 1,
+      "roughness": 0.08,
+      "opacity": 1,
+      "basePressure": 120,
+      "hazenWilliamsC": 130
+    },
+    {
+      "name": "Cast iron",
+      "color": "#4b4f52",
+      "metalness": 0.6,
+      "roughness": 0.75,
+      "opacity": 1,
+      "basePressure": 250,
+      "hazenWilliamsC": 100
+    },
+    {
+      "name": "Glass",
+      "color": "#bfe8f2",
+      "metalness": 0,
+      "roughness": 0.05,
+      "opacity": 0.42,
+      "basePressure": 30,
+      "hazenWilliamsC": 140
+    }
+  ],
+  "sizes": [
+    {
+      "key": "DN15",
+      "label": "DN15 · ½\"",
+      "diameter": 0.015,
+      "scale": 0.72
+    },
+    {
+      "key": "DN20",
+      "label": "DN20 · ¾\"",
+      "diameter": 0.02,
+      "scale": 0.86
+    },
+    {
+      "key": "DN25",
+      "label": "DN25 · 1\"",
+      "diameter": 0.025,
+      "scale": 1
+    },
+    {
+      "key": "DN40",
+      "label": "DN40 · 1½\"",
+      "diameter": 0.04,
+      "scale": 1.24
+    },
+    {
+      "key": "DN50",
+      "label": "DN50 · 2\"",
+      "diameter": 0.05,
+      "scale": 1.4
+    }
+  ]
+}

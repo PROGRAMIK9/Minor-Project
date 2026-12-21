@@ -1,3 +1,4 @@
+import shared from '../../shared/catalog.json';
 import type { ComponentEntity } from './types';
 
 /**
@@ -14,17 +15,11 @@ export interface MaterialPreset {
   opacity: number;
   /** Rated pressure (PSI) for the reference size DN25. */
   basePressure: number;
+  /** Hazen-Williams roughness coefficient (new pipe), for the hydraulic solver. */
+  hazenWilliamsC: number;
 }
 
-export const MATERIALS: MaterialPreset[] = [
-  { name: 'PVC', color: '#dfe6e3', metalness: 0, roughness: .55, opacity: 1, basePressure: 70 },
-  { name: 'Copper', color: '#c27a4e', metalness: .95, roughness: .28, opacity: 1, basePressure: 200 },
-  { name: 'Brass', color: '#d9b25a', metalness: .9, roughness: .3, opacity: 1, basePressure: 150 },
-  { name: 'Steel', color: '#9aa7ab', metalness: .85, roughness: .38, opacity: 1, basePressure: 300 },
-  { name: 'Chrome', color: '#e9f0f2', metalness: 1, roughness: .08, opacity: 1, basePressure: 120 },
-  { name: 'Cast iron', color: '#4b4f52', metalness: .6, roughness: .75, opacity: 1, basePressure: 250 },
-  { name: 'Glass', color: '#bfe8f2', metalness: 0, roughness: .05, opacity: .42, basePressure: 30 },
-];
+export const MATERIALS: MaterialPreset[] = shared.materials;
 
 export const materialPreset = (name: string) =>
   MATERIALS.find(m => m.name.toLowerCase() === name.toLowerCase()) ?? MATERIALS[0];
@@ -38,13 +33,7 @@ export interface SizeVariant {
   scale: number;
 }
 
-export const VARIANTS: SizeVariant[] = [
-  { key: 'DN15', label: 'DN15 · ½"', diameter: .015, scale: .72 },
-  { key: 'DN20', label: 'DN20 · ¾"', diameter: .02, scale: .86 },
-  { key: 'DN25', label: 'DN25 · 1"', diameter: .025, scale: 1 },
-  { key: 'DN40', label: 'DN40 · 1½"', diameter: .04, scale: 1.24 },
-  { key: 'DN50', label: 'DN50 · 2"', diameter: .05, scale: 1.4 },
-];
+export const VARIANTS: SizeVariant[] = shared.sizes;
 
 /** Older projects stored 0.25 (a scene unit, not metres): treat as DN25. */
 export const normalizedDiameter = (d: number) => (d > .1 || d <= 0 ? .025 : d);
@@ -58,7 +47,7 @@ export const variantFor = (diameter: number) => {
 /** Components whose size can be configured (the tank is a fixed vessel). */
 export const hasVariants = (c: Pick<ComponentEntity, 'type'>) => c.type !== 'tank';
 
-const REF = .025; // DN25 reference bore
+const REF = shared.referenceDiameter; // DN25 reference bore
 
 /**
  * Barlow's formula: P = 2·S·t / D. With a fixed wall schedule (t constant)
