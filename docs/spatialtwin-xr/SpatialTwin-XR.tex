@@ -301,7 +301,7 @@ n idle sim simlow
 
 \author{Gopal Krishna J S, M Aaryamann Prabhu, Saravanan C, and Andhe Dharani%
 \thanks{The authors are with the Department of Master of Computer Applications, RV College of Engineering\textsuperscript{\textregistered}, Bengaluru, India. Corresponding author: \tbd{AUTH}{name and e-mail}.}%
-\thanks{This article extends the conference paper ``PipeLab: A Multi-Client Web3D Digital Twin for Fluid Networks'' \cite{spatialtwin2026conf}. The new material is listed in Section~\ref{sec:intro}.}}
+\thanks{This article builds on the conference paper ``Toward a Digital Twin of Plumbing Assemblies: Consistent Multi-Client Web3D Editing with an EPANET-Backed Solver'' \cite{pipelab2026conf}, which presents the synchronization protocol and solver used here. The new material is listed in Section~\ref{sec:intro}.}}
 
 \markboth{Draft for IEEE Access}{Krishna J S \MakeLowercase{\textit{et al.}}: SpatialTwin-XR}
 
@@ -309,45 +309,40 @@ n idle sim simlow
 \maketitle
 
 \begin{abstract}
-Digital twins of small fluid assemblies can now be built from low-cost sensors and browser clients, but the tools that edit, simulate, and guide work on an assembly rarely share one consistent model. SpatialTwin-XR keeps a device-independent component-and-port graph in one service and synchronizes web, sensor, and extended-reality (XR) clients, including augmented-reality (AR) phones and head-mounted displays, through an ordered, replayable event log, revisioned writes, and per-field ownership. In the baseline we measured earlier, one of two concurrent edits was lost in all \lostTrials{} trials, no event sent during a disconnection was recovered, and socket churn failed \churnFailPct\% of writes. This article implements the synchronization protocol, states the ordering and delivery guarantees it provides, and \tbd{E5'/E6'}{reports the re-run: lost edits, recovered events, failed writes}. It replaces the heuristic simulator with an EPANET-based solver \tbd{E8}{validation result}, adds emulated flow and pressure telemetry with residual-based leak detection \tbd{E9/E10}{latency and detection results}, and adds an AR assembly guide for phones and head-mounted displays that checks every scanned part against server-side rules. \tbd{E11}{User-study result: errors and time, AR guide vs. paper drawing, n participants.}
+Extended-reality (XR) headsets and phones can show a technician exactly which part goes where, but an XR view is useful in a digital twin only if it shows the same state as every other client and only if it can stop a mistake before it is made. SpatialTwin-XR adds phone augmented reality (AR), HoloLens~2, and XREAL clients to PipeLab, a Web3D twin of plumbing assemblies whose service keeps one ordered, replayable, revisioned state. XR clients take part in that protocol as first-class origins, so a valve closed on a headset appears in every browser, and a stale headset edit is refused rather than applied. A marker on the rig registers the twin to the physical assembly, and the service derives an assembly plan from the component graph and checks every scanned part against type, size, port-diameter, pressure-rating, and orientation rules before the technician fits it. Because all rules run in the service, web and XR clients cannot disagree about what is allowed. \tbd{X1--X3}{Registration error, edit-to-XR latency, and rule coverage.} \tbd{X4}{User study: assembly errors and time with the XR guide vs.\ a paper drawing, n participants.}
 \end{abstract}
 
 \begin{IEEEkeywords}
-Augmented reality, digital twin, extended reality, event sourcing, Internet of Things, leak detection, optimistic concurrency, water distribution, Web3D.
+Assembly guidance, augmented reality, digital twin, extended reality, mixed reality, plumbing, state synchronization.
 \end{IEEEkeywords}
 
 \section{Introduction}
 \label{sec:intro}
-\IEEEPARstart{A}{digital} twin is a virtual counterpart that stays linked to a physical system \cite{grieves2017twin}. Kritzinger \emph{et al.} separate a digital model, a digital shadow, and a digital twin by whether data flows automatically in neither, one, or both directions \cite{kritzinger2018classification}. ESP32 microcontrollers collect flow and pressure data at low cost \cite{maier2017esp32}, and browser 3D rendering lets anyone inspect an assembly without installing software \cite{evans2014web3d}. A twin in the full sense needs more than a 3D view: the sensors, the simulator, and every open client must agree on which components exist and what state each is in, and a change made by one of them must reach the others in a known order. When a technician closes a valve while another user is editing the same assembly, neither change may silently disappear.
+\IEEEPARstart{A}{digital} twin is a virtual counterpart that stays linked to a physical system \cite{grieves2017twin}, and a true twin exchanges data with it in both directions \cite{kritzinger2018classification}. For a plumbing assembly, the most direct link between the two is the technician who builds or repairs it. Augmented-reality instructions overlaid on the workspace reduce assembly errors compared with printed and screen-based instructions \cite{tang2003ar}, and current headsets and phones make such overlays practical. What they do not provide is the twin: a guide that knows the intended network, the parts already fitted, the pressures they will carry, and what other people are changing at the same moment.
 
-Our conference paper \cite{spatialtwin2026conf} described PipeLab, a browser-based digital twin of fluid networks, and measured its baseline. Applying event payloads in place delivered an edit to 50 peers in a median of \fanEventPfiftyF~ms, but the same measurements exposed three consistency faults: an edit made from a stale snapshot was lost in every trial, a client that disconnected never received the events it missed, and sockets joining or leaving during a broadcast failed \churnFailPct\% of writes. The simulator was a least-loss heuristic that does not conserve flow, and the sensor tier and the AR client existed only as designs.
+In earlier work we built PipeLab, a browser-based twin of plumbing assemblies \cite{pipelab2026conf}. Its service keeps one authoritative component-and-port graph, orders every change in a per-project event log, refuses writes made from stale state, separates sensor-owned from user-owned fields, and computes pressures and flows with an EPANET-backed solver. Measuring its first version showed why these rules matter: without them, an edit from a stale snapshot was lost in all \lostTrials{} trials and no event sent during a disconnection was recovered \cite{pipelab2026conf}. XR clients make both situations routine, because headsets and phones roam on wireless links and are often used beside a browser that someone else is editing.
 
-This article turns those designs into a system and measures it. Its contributions, each new relative to \cite{spatialtwin2026conf}, are:
+This article brings XR clients into that twin. Its contributions are:
 \begin{enumerate}
-\item A synchronization protocol, now implemented, that combines a per-project ordered event log with replay on reconnect, revision preconditions on every write \cite{rfc9110}, and ownership rules that keep sensor and user fields apart (Section~\ref{sec:protocol}). We state the ordering and delivery guarantees it gives and the assumptions they rest on.
-\item A hydraulic solver behind the same component graph, built on EPANET \cite{rossman2020epanet} through WNTR \cite{klise2017wntr}, with ablation against the original heuristic (Section~\ref{sec:solver}).
-\item An emulated sensor tier that reproduces the pulse and voltage behaviour of low-cost flow and pressure sensors, and residual-based leak detection that compares measured and solved values (Section~\ref{sec:telemetry}).
-\item An AR assembly guide for phones and head-mounted displays that registers the twin on the physical rig, walks the technician through an assembly plan, and refuses a wrong part before it is fitted (Section~\ref{sec:ar}).
-\item A reproducible evaluation: the conference experiments re-run on the new code, and four new ones covering solver accuracy, telemetry latency, leak detection, and a user study (Sections~\ref{sec:method}--\ref{sec:results}).
+\item XR clients as first-class participants in the twin's consistency protocol: they replay what they missed after a dropped link, carry their own origin, appear in presence, and resolve conflicts in the headset (Section~\ref{sec:consistency}).
+\item A device-independent Unity client for phone AR, HoloLens~2, and XREAL glasses that shares one core, and shared catalogue and port-position fixtures that keep its geometry identical to the web client and the solver (Section~\ref{sec:client}).
+\item Mistake-proof assembly guidance: a plan derived from the component graph and server-side checks of every scanned part, so a wrong part is refused before it is fitted (Section~\ref{sec:guide}).
+\item An evaluation of registration accuracy, edit-to-XR latency, rule coverage, and a within-subjects user study against a paper drawing (Sections~\ref{sec:method}--\ref{sec:results}).
 \end{enumerate}
 
 \section{Related Work}
 \subsection{Digital Twins and Synchronization}
-Most systems described as twins are models or shadows; true two-way integration is rare \cite{kritzinger2018classification}. Tao \emph{et al.} reviewed the components, applications, and open challenges of industrial twins \cite{tao2019industry}, and Fuller \emph{et al.} defined a twin by data integration in either direction and assessed its IoT enabling technologies \cite{fuller2020enabling}. Liang \emph{et al.} built a bidirectional bridge that keeps twin simulations and construction robots in step \cite{liang2020bridge}. Our protocol borrows event ordering by origin and logical time \cite{lamport1978time} and write-time validation from optimistic concurrency control \cite{kung1981optimistic}. Conflict-free replicated data types avoid conflicts altogether by restricting operations to ones that commute \cite{shapiro2011crdt}; we keep a single authoritative service instead, because a twin must also reject edits that are individually valid but physically wrong, such as a part rated below the solved pressure.
+Most systems described as twins are models or shadows; true two-way integration is rare \cite{kritzinger2018classification}. Tao \emph{et al.} reviewed industrial twins \cite{tao2019industry}, and Fuller \emph{et al.} assessed their enabling technologies \cite{fuller2020enabling}. Liang \emph{et al.} built a bidirectional bridge that keeps twin simulations and construction robots in step \cite{liang2020bridge}. Conflict-free replicated data types avoid conflicts by restricting operations to ones that commute \cite{shapiro2011crdt}; like PipeLab, we keep a single authoritative service instead, because the twin must also refuse edits that are individually valid but physically wrong.
 
-\subsection{Twins of Water Networks and Leak Detection}
-Conejos Fuertes \emph{et al.} set out requirements for a water-distribution twin and run one operationally for the network of Valencia \cite{conejos2020water}. Pesantez \emph{et al.} coupled smart-meter data with a hydraulic model to study pandemic demand shifts \cite{pesantez2022covid}. Both rest on a calibrated hydraulic model, for which EPANET is the standard open solver \cite{rossman2020epanet} and WNTR a widely used Python interface to it \cite{klise2017wntr}. Model-based leak localization compares measured pressures with model predictions and ranks candidate locations by their sensitivity \cite{perez2011leak}; cumulative-sum charts detect a persistent shift in such residuals \cite{page1954cusum}. We apply these established methods at the scale of a bench rig, with emulated sensors.
+\subsection{AR and XR for Assembly}
+Tang \emph{et al.} found that instructions registered to the workspace reduced errors in object assembly \cite{tang2003ar}. \tbd{RW}{3--5 recent (2021--2026) papers on AR/MR assembly guidance, error-proofing (poka-yoke) in AR, and XR front ends for digital twins, from IEEE Xplore and Scopus.} These systems guide a fixed sequence; few check each step against a live model of the assembly or share that model with other clients.
 
-\subsection{Web Delivery, Protocols, and AR Guidance}
-Li and Hong built an open web-based twin platform that joins building sensors with EnergyPlus models \cite{li2025platform}, Lei \emph{et al.} described web-based twin laboratories \cite{lei2022labs}, and Leggett \emph{et al.} delivered a tunnel twin through Web3D \cite{leggett2025permafrost}. Hlayel \emph{et al.} compared WebSocket \cite{rfc6455} with MQTT, Modbus, and OPC~UA against a 100~ms real-time bound \cite{hlayel2025latency}, and Amirkhanov \emph{et al.} measured average latencies of 290.5~ms for MQTT and 342.6~ms for HTTP from an ESP32 \cite{amirkhanov2025evaluating}. For assembly, Tang \emph{et al.} found that instructions overlaid on the workspace reduced errors compared with printed and screen-based instructions \cite{tang2003ar}. \tbd{RW}{Add 3--5 recent (2021--2026) AR assembly-guidance and twin-AR papers from IEEE Xplore/Scopus.}
+\subsection{Web and Device Delivery}
+Web-based twins deliver models through the browser \cite{lei2022labs,leggett2025permafrost,li2025platform}, and WebSocket is a common transport for twin updates under a 100~ms real-time bound \cite{rfc6455,hlayel2025latency}. We found no system in which web and XR clients edit one ordered, revisioned twin of a physical assembly and in which the twin, not the client, decides whether an assembly step is allowed.
 
-We found no work that combines an ordered, replayable twin state shared by web, sensor, and AR clients, field ownership between telemetry and users, server-side checks that stop a wrong part from being fitted, and a measured account of each of these on one system.
-
-\section{System Overview}
+\section{The Shared Twin}
 \label{sec:overview}
-Our reference rig has a tank, a pipe run, a valve, flow and pressure sensors, and an outlet. Four principles from \cite{spatialtwin2026conf} guide the design: the service holds the \emph{one authoritative state}; every update carries an \emph{origin and a revision}; \emph{field ownership} gives measured values to sensors and configuration to users; and the \emph{model is shared while presentation is client-specific}. In the conference version only the first and last held in code. All four hold now (Table~\ref{tab:status}).
-
-Fig.~\ref{fig:architecture} shows the three tiers. The edge tier publishes timestamped, sequence-numbered measurements; the synchronization tier validates, persists, orders, and broadcasts state; and the client tier holds any number of browser configurators and AR guides. Geometry is stored in component-local coordinates, and a joint carries water only while its two ports meet in project coordinates. Part types, materials, and sizes come from one shared catalogue file read by the service, the web client, and the Unity client, and a shared fixture of port positions checks that every client places ports exactly where the service's solver does.
+SpatialTwin-XR reuses PipeLab's service unchanged \cite{pipelab2026conf}. The service holds the component-and-port graph: each component has a stable identifier, a type, a material, a size, a pressure rating, and named ports with a local position, direction, and diameter. Part types, materials, and sizes come from one shared catalogue file. Every change is stored with an event that takes the next per-project sequence number, every write carries the revision it was based on, and the solver computes pressures and flows from the graph. Fig.~\ref{fig:architecture} places the XR clients beside the web clients in the client tier; Table~\ref{tab:status} lists what is built.
 
 \begin{figure*}[!t]
 \centering
@@ -375,7 +370,7 @@ Fig.~\ref{fig:architecture} shows the three tiers. The edge tier publishes times
   % ---- client tier -------------------------------------------------------
   \node[built, box] (web) at (62,-46) {Web3D editor\\React Three Fiber};
   \node[built, box] (peer) at (130,-46) {Peer editors\\$n$ browser tabs};
-  \node[planned, box] (ar) at (162,-46) {AR assembly guide\\Unity: phone, HoloLens};
+  \node[planned, box] (ar) at (162,-46) {XR assembly guide\\phone, HoloLens~2, XREAL};
   % ---- data paths --------------------------------------------------------
   \draw[plan] (esp) -- node[lbl, right=1mm] {timestamped, sequenced samples} (tele);
   \draw[plan] (tele) -- (gate);
@@ -385,7 +380,7 @@ Fig.~\ref{fig:architecture} shows the three tiers. The edge tier publishes times
   \draw[flow] (rest) -- node[lbl, above] {events} (ws);
   \draw[flow] (ws) -- (peer);
   \draw[flow] ([xshift=-9mm]ws.south) -- (121,-38) -- node[lbl, above] {events} (70,-38) -- (70,-41.5);
-  \draw[plan] (ws.east) -| (ar.north);
+  \draw[plan, {Latex[length=4pt]}-{Latex[length=4pt]}] (ws.east) -| node[lbl, pos=.75, right] {events, edits, scans} (ar.north);
   \draw[densely dotted, ink] (ws) -- (redis);
   % ---- legend (edge lane, right) ----------------------------------------
   \node[built, minimum width=5mm, minimum height=3mm, inner sep=0pt] (k1) at (112,0) {};
@@ -395,140 +390,65 @@ Fig.~\ref{fig:architecture} shows the three tiers. The edge tier publishes times
   \node[idle, minimum width=5mm, minimum height=3mm, inner sep=0pt] (k3) at (153,0) {};
   \node[right=1mm of k3, font=\tiny] {unused};
 \end{tikzpicture}
-\caption{SpatialTwin-XR in three tiers. Every write passes the revision and ownership check, is stored with its event in one transaction, and is broadcast in sequence order; a client that reconnects replays what it missed. Dashed parts are described in this article but not yet built.}
+\caption{SpatialTwin-XR in three tiers. XR clients join the web clients on PipeLab's service \cite{pipelab2026conf}: every write passes the revision and ownership check and is broadcast in sequence order, and every assembly step is checked by the service. Dashed parts are described here but not yet built.}
 \label{fig:architecture}
 \end{figure*}
 
 \begin{table}[!t]
-\caption{Design Elements Against the Repository}
+\caption{Elements of SpatialTwin-XR}
 \label{tab:status}
 \centering
 \footnotesize
 \begin{tabularx}{\columnwidth}{@{}p{0.34\columnwidth}Yl@{}}
 \toprule
-\textbf{Element} & \textbf{In the code} & \textbf{Status}\\
+\textbf{Element} & \textbf{Where} & \textbf{Status}\\
 \midrule
-Component-port graph & Stable IDs, typed ports, shared catalogue & Built\\
-Event log and envelope v2 & Per-project \texttt{seq}, origin, time & Built\\
-Snapshot and replay & \texttt{?since=} on the socket & Built\\
-Revisioned writes & \texttt{If-Match}, 412 with current part & Built\\
-Field ownership & Telemetry fields, 403 & Built\\
-Broadcast isolation & Per-socket bounded queues & Built\\
-Authentication & Bearer token, CORS allow-list & Built\\
-Hydraulic solver & EPANET via WNTR & \tbd{P2}{status}\\
-Sensor emulator, telemetry route & YF-S201, transducer model & \tbd{P3}{status}\\
-Leak detection & Residuals, CUSUM, sensitivity & \tbd{P3}{status}\\
-AR assembly guide & Unity 6: phone, HoloLens~2, XREAL & \tbd{P4}{status}\\
+Ordered log, replay, revisions & Service \cite{pipelab2026conf} & Built\\
+Field ownership, origins & Service \cite{pipelab2026conf} & Built\\
+Shared catalogue, port fixture & \texttt{shared/} & Built\\
+EPANET-backed solver & Service \cite{pipelab2026conf} & \tbd{P2}{status}\\
+Unity core (REST, socket, graph) & Unity client & \tbd{P4}{status}\\
+Device layers & Phone, HoloLens~2, XREAL & \tbd{P4}{status}\\
+Marker registration & Unity client & \tbd{P4}{status}\\
+Assembly plan, rule checks & Service & \tbd{P4}{status}\\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\section{Synchronization Protocol}
-\label{sec:protocol}
-\subsection{Event Log and Envelope}
-Every state change is stored together with an event in a single database transaction. The event receives the next value of a per-project counter \texttt{seq}, so a project's history is a gap-free sequence $e_1, e_2, \dots$. Events travel in an envelope $\langle$\texttt{version}, \texttt{type}, \texttt{project\_id}, \texttt{seq}, \texttt{origin}, \texttt{ts}, \texttt{payload}$\rangle$, where \texttt{origin} names the client, its kind (web, Unity, sensor, or script), and its user. The envelope is a superset of the conference version's, so an older client that reads only \texttt{type} and \texttt{payload} keeps working. A snapshot \texttt{GET /projects/\{id\}} returns the \texttt{seq} it reflects.
+\section{Consistency for XR Clients}
+\label{sec:consistency}
+An XR client follows the same protocol as a browser. It loads a snapshot with its sequence number $k$, subscribes with \texttt{?since=}$k$, and applies events in order; after a dropped link, which is common for a headset carried around a rig, it reconnects and the service replays every event it missed before going live again \cite{pipelab2026conf}. Its writes carry \texttt{If-Match} with the revision its view was based on, so an edit made on a headset that had not yet received a colleague's change is refused with the current component instead of overwriting it \cite{rfc9110,kung1981optimistic}. The headset then shows what changed and who changed it, and the user chooses which version to keep, as the web client does.
 
-\subsection{Ordering and Delivery}
-\label{sec:guarantees}
-A client subscribes with \texttt{?since=}$k$, where $k$ is the \texttt{seq} of its snapshot or the last event it applied. The service registers the subscriber's queue \emph{before} reading the log, replays every stored event with $\texttt{seq} > k$, sends a \texttt{replay\_complete} marker, and then forwards live events. The sender drops any event whose \texttt{seq} it has already sent, and the client drops any it has already applied. If an event arrives with $\texttt{seq} > k+1$, the client treats the gap as a lost message, reconnects, and replays from $k$.
+Each XR write carries the origin kind \texttt{unity} and the user's name, so the web clients' presence list and event log show who is wearing which device and what they did. Field ownership is unchanged: an XR client may change configuration fields but never sensor readings. Registration, the transform from project to world coordinates, stays on the device and is never sent to the service; it is a property of one device's view, not of the twin.
 
-Under three assumptions, (A1) one service process, (A2) a database that serializes the counter update, which PostgreSQL does here through a row lock on the project and SQLite through its single writer, and (A3) every write route runs on the event loop without yielding between commit and publish, the protocol gives each client the following guarantee: \emph{the events it applies are exactly $e_{k+1}, e_{k+2}, \dots$, each once, in \texttt{seq} order, with no gap.} By (A2) and (A3), events are published in \texttt{seq} order. An event committed before the log is read appears in the replay; one committed after registration is already queued; one in both is removed by the duplicate check. Messages lost to a dropped socket or a full queue show up as a gap or a closed connection, and both lead to a replay from the last applied event. A test enforces (A3) by failing when any route that publishes is not a coroutine. Running several service processes breaks (A1); it requires a shared, ordered broker in place of the in-process hub, which we leave to future work.
+\section{Cross-Device XR Client}
+\label{sec:client}
+The Unity~6 client is split into a device-independent core and thin device layers, following the twin's principle that the model is shared while presentation is client-specific. The core holds the API and event types generated from the service's published OpenAPI contract, a REST client, the event socket with replay and presence, and a mirror of the component graph. Phones use AR Foundation with ARCore, HoloLens~2 uses OpenXR with MRTK3, and XREAL glasses use the XREAL SDK; the layer is chosen at build time.
 
-\subsection{Revisioned Writes}
-Each component carries a \texttt{revision}, returned as an HTTP entity tag. A client sends the revision its edit was based on in \texttt{If-Match}; if the stored revision differs, the service refuses the write with status 412 and returns the current component \cite{rfc9110}. \texttt{PATCH} changes only the fields it names and merges the free-form properties, so two edits to different fields need not conflict at all once the second client has seen the first. The browser queues the writes to each component and chains its own revisions: when its write moved a part from revision $r$ to $r+1$, a later edit it made from $r$ is sent against $r+1$. A fast drag therefore never conflicts with itself, and only a change by someone else can produce a 412. The user then sees who made that change and which fields differ, and chooses to keep it or to save their own version over it. Fig.~\ref{fig:update} contrasts the baseline with this path.
+Every client must place a port exactly where the solver does, or a joint that looks closed in the headset could be open in the model. The service, the web client, and the Unity client therefore all read the same catalogue file, and each runs the same fixture of port world positions, computed once with the web renderer's rotation convention, in its own test suite. A client whose rotation order differs fails the fixture before it reaches a user; the previous web simulator failed 4 of its 8 cases.
 
-\begin{figure}[!t]
-\centering
-\begin{tikzpicture}[x=0.95mm, y=1mm, font=\scriptsize,
-    actor/.style={draw=ink, fill=white, rounded corners=1.5pt, minimum width=15mm, minimum height=5mm, font=\scriptsize\bfseries},
-    life/.style={draw=ink!40, densely dashed},
-    msg/.style={-{Latex[length=2.6pt]}, thick},
-    ret/.style={-{Latex[length=2.6pt]}, densely dashed, ink},
-    m/.style={font=\tiny, fill=white, inner sep=.7pt},
-    panel/.style={font=\scriptsize\bfseries, anchor=west, text=ink}]
-  \node[actor, text=seriesA] at (6,0) {Client A};
-  \node[actor] at (43,0) {Service};
-  \node[actor, text=seriesB] at (80,0) {Client B};
-  \foreach \x in {6,43,80} \draw[life] (\x,-2.5) -- (\x,-79);
-  % ---- (a) current path --------------------------------------------------
-  \node[panel] at (-2,-6.5) {(a) Today: full-row \texttt{PUT}};
-  \draw[ret] (43,-11) -- node[m, above] {snapshot $r_0$} (6,-11);
-  \draw[ret] (43,-11) -- node[m, above] {snapshot $r_0$} (80,-11);
-  \draw[msg, seriesA] (6,-17) -- node[m, above] {\texttt{PUT} \{open: false, \dots\}} (43,-17);
-  \draw[msg, seriesB] (80,-23) -- node[m, above] {\texttt{PUT} \{material: Cu, open: true\}} (43,-23);
-  \node[m, text=statusFailed, align=center, font=\tiny\bfseries] at (43,-30) {row replaced: A's close is lost\\(E5: 500 of 500 trials)};
-  \draw[ink!30] (-2,-37) -- (88,-37);
-  % ---- (b) planned path --------------------------------------------------
-  \node[panel] at (-2,-41.5) {(b) Now: field \texttt{PATCH} with a revision};
-  \draw[msg, seriesA] (6,-47) -- node[m, above] {\texttt{PATCH} open, If-Match $r_0$} (43,-47);
-  \draw[ret] (43,-51) -- node[m, above] {200, now $r_1$} (6,-51);
-  \draw[msg, seriesB] (80,-57) -- node[m, above] {\texttt{PATCH} material, If-Match $r_0$} (43,-57);
-  \draw[ret, statusFailed] (43,-61) -- node[m, above] {412 stale: re-read $r_1$} (80,-61);
-  \draw[msg, seriesB] (80,-67) -- node[m, above] {\texttt{PATCH} material, If-Match $r_1$} (43,-67);
-  \draw[ret, seriesC] (43,-71) -- node[m, above] {200, now $r_2$} (80,-71);
-  \node[m, text=seriesC, font=\tiny\bfseries] at (43,-76) {both edits kept};
-\end{tikzpicture}
-\caption{Two clients edit different fields of one valve from the same snapshot. (a)~In the baseline \cite{spatialtwin2026conf}, \texttt{PUT} replaced the whole row, so the later write silently erased the earlier one. (b)~With a revision precondition \cite{rfc9110}, the stale write is refused, re-read, and re-applied, and both edits survive.}
-\label{fig:update}
-\end{figure}
+A printed marker on the rig's base registers project coordinates to the world: AR Foundation image tracking on phones and XREAL, and QR tracking on HoloLens~2. \pending{X1}{Registration accuracy: distance between the rendered and the physical port centre at each joint of the rig, per device, N placements; median and 95th percentile in mm.}
 
-\subsection{Field Ownership and Access}
-Telemetry fields $T=\{$\texttt{measured\_pressure}, \texttt{measured\_flow}, \texttt{pulse\_count}, \texttt{quality}, \texttt{measured\_at}, \texttt{sensor\_seq}$\}$ belong to sensors. A request whose origin is a sensor may write only fields in $T$, and any other origin may write none of them; either violation returns 403. A user's full-row \texttt{PUT} keeps the stored readings, so a browser that read a part before a measurement arrived cannot erase it. Clients may relay only presence events over the socket, so a client cannot forge a state event. An optional bearer token protects both REST and the socket, and browser origins are restricted to an allow-list.
+\section{Mistake-Proof Assembly Guidance}
+\label{sec:guide}
+\subsection{Assembly Plan}
+The service derives the plan from the component graph by a breadth-first walk from the tank, so every step attaches a part to a port that is already connected to the supply. A step names the part's catalogue entry, its target component and port, and its intended pose. The web client and every XR client show the same plan and the same progress, because progress is part of the shared state.
 
-\subsection{Broadcast Isolation}
-In the baseline, the writer's request sent the event to each subscriber in turn while iterating over a set that other connections modified, so churn failed the write itself. Each subscriber now owns a bounded queue and a sender task. Publishing only enqueues and never waits on a socket. A socket that stalls until its queue is full, or that fails a send, is closed and replays when its client reconnects. Table~\ref{tab:faults} maps each fault measured in \cite{spatialtwin2026conf} to its mechanism and to the automated tests that cover it.
+\subsection{Server-Side Step Checks}
+At each step the headset shows a ghost of the next part at its target port. The technician scans the barcode on the physical part, and the client asks the service to validate the step. The service checks that
+\begin{enumerate}
+\item the part's type, material, and size match the plan;
+\item its port diameter matches the target port's;
+\item its pressure rating exceeds the solved pressure at that location by a safety factor;
+\item its orientation places its ports within the 0.2~m joint tolerance that the solver uses for an aligned joint.
+\end{enumerate}
+A failed check is shown in place with its reason, and the service records an \texttt{error\_prevented} event with the \texttt{unity} origin, which every web client sees in its event log. A passed check advances the plan for everyone. Because every rule runs in the service, a rule changed once applies to every device, and no client can allow a step that another would refuse.
 
-\begin{table}[!t]
-\caption{Baseline Faults, Mechanisms, and Tests}
-\label{tab:faults}
-\centering
-\footnotesize
-\begin{tabularx}{\columnwidth}{@{}p{0.27\columnwidth}p{0.3\columnwidth}Y@{}}
-\toprule
-\textbf{Fault (experiment)} & \textbf{Mechanism} & \textbf{Automated check}\\
-\midrule
-Edit from stale snapshot lost (E5) & \texttt{If-Match}, 412; field \texttt{PATCH} & Disjoint patches both kept; stale write refused\\
-Events missed while offline (E5) & Log, \texttt{?since=}, gap check & Missed event replayed, then live\\
-Writes fail under churn (E6) & Per-socket queues & Dead and stalled sockets never fail a write\\
-Sensor and user overwrite each other & Field ownership, 403 & Each side refused on the other's fields\\
-Forged state events & Socket relays presence only & Forged removal dropped\\
-\bottomrule
-\end{tabularx}
-\end{table}
-
-\section{Hydraulic Solver}
-\label{sec:solver}
-The conference simulator assigned each part the source pressure minus the least accumulated loss from the tank and derived flow from each part's own pressure, so flow was not conserved along a series run. The new solver converts the component graph into an EPANET network \cite{rossman2020epanet} with WNTR \cite{klise2017wntr} and keeps the same interface, so the clients do not change. Joints become junctions. Pipes and elbows become pipes with their length, diameter, and the Hazen--Williams coefficient of their material from the shared catalogue (150 for PVC, 140 for copper, 130 for brass, 120 for steel). A valve becomes a throttle control valve whose setting follows its opening, or a closed link. A tap and every open port become emitters, whose outflow grows with pressure, so a leak's flow is physical. The tank becomes a reservoir whose head is the source pressure converted to metres of water. A flag selects the heuristic or the solver, which makes the heuristic an ablation baseline.
-
-\pending{E8}{Solver validation. (a) Mass balance: residual at every junction for the seed network and random trees of 5--500 parts. (b) Agreement with standalone EPANET on the EPANET example networks Net1 and Net3 (max abs.\ head and flow error). (c) Error of the heuristic against the solver on the seed network and the E2 chains. Figure: heuristic vs.\ solver pressure and flow per part.}
-
-\section{Emulated Telemetry and Leak Detection}
-\label{sec:telemetry}
-\subsection{Sensor Emulator}
-The emulator stands in for the ESP32 node with the same messages, so real sensors can replace it without changing the service. It models a Hall-effect flow sensor of the YF-S201 type, whose pulse frequency $f$ relates to flow by $Q = f/7.5$~L/min, including the quantization of counting whole pulses in each window, and a ratiometric pressure transducer with a 0.5--4.5~V output, Gaussian noise, and slow drift. Each reading carries the capture time, a per-sensor sequence number, and quality flags. Packet loss and jitter are injected with Linux \texttt{netem}, and faults can be scripted: a leak at a chosen part, a stuck sensor, or a valve that fails closed. Readings arrive in batches at a telemetry route that may write only telemetry-owned fields.
-
-\subsection{Residuals and Detection}
-For each sensor $m$ the service keeps the residual $r_m(t) = y_m(t) - \hat{y}_m(t)$ between the measured value and the value the solver predicts for the current configuration. A cumulative-sum chart \cite{page1954cusum}
-\begin{equation}
-S_m(t)=\max\bigl(0,\;S_m(t-1)+|r_m(t)|-\kappa_m\bigr) \label{eq:cusum}
-\end{equation}
-raises an alarm when $S_m(t)>h_m$, where $\kappa_m$ absorbs normal noise and $h_m$ sets the trade-off between detection delay and false alarms. To localize an alarm, the solver adds a small emitter at each candidate part in turn; the resulting change in predicted pressure at every sensor forms a sensitivity matrix, and candidates are ranked by the correlation between their column and the observed residual vector \cite{perez2011leak}.
-
-\pending{E9/E10}{E9: capture-to-web and capture-to-Unity latency vs.\ the 100~ms target, under 0, 1, and 5\% loss and 0--50~ms jitter (median, p95, CDF figure). E10: detection rate, false-alarm rate, time to detect, and top-1/top-3 localization accuracy over scripted leaks of several sizes at every part.}
-
-\section{AR Assembly Guide}
-\label{sec:ar}
-The guide is a Unity~6 client that shares one core across devices: the catalogue and API types, a REST client, the event socket with replay and presence, and a mirror of the component graph. Device layers sit on top. Phones use AR Foundation with ARCore, HoloLens~2 uses OpenXR with MRTK3, and XREAL glasses use the XREAL SDK. A printed QR marker on the rig's base registers project coordinates to the physical world; the anchor stays on the device and is never sent to the service. AR users appear in the web clients' presence list, and their edits carry the \texttt{unity} origin.
-
-The service derives an assembly plan by walking the component graph from the tank, so the web client and every headset show the same ordered steps. Each step shows a ghost of the next part at its target port. The technician scans the barcode on the physical part, and the service validates the step: the part type, material, and size must match the plan; the port diameters must match; the part's rating must exceed the solved pressure at that location by a safety factor; and the orientation must place its ports within the joint tolerance. A failed check is shown in place with its reason and recorded as an \texttt{error\_prevented} event, which the web clients see live. Because every rule runs in the service, the web and AR clients cannot disagree about what is allowed.
-
-\pending{P4}{Figure: guide screenshots on a phone and a headset (ghost part, port highlight, refused scan with its reason). Registration accuracy: marker-to-port error in mm over N placements.}
+\pending{X-FIG}{Figure: the guide on a phone and on a headset (ghost part, highlighted port, refused scan with its reason).}
 
 \section{Evaluation Method}
 \label{sec:method}
-\textbf{RQ1:} Do client edits converge to one authoritative state, in normal use, under concurrent edits, and after reconnects? \textbf{RQ2:} What latency and delivery does the service show as clients are added, and from a sensor to web and AR clients? \textbf{RQ3:} How accurate is the solver, and how well do residuals detect and localize leaks? \textbf{RQ4:} Does the AR guide reduce assembly errors and time compared with a paper drawing? Our targets are 100~ms from sensor capture to visible update \cite{hlayel2025latency} and 60~frames per second (FPS).
-
-The conference experiments E1--E7 ran on one laptop (Intel Core i5-10300H, 16~GB of RAM, Arch-based Linux) with the repository's Compose stack: one uvicorn worker on Python 3.12 and PostgreSQL 16, with clients on the same machine over loopback. We re-run E5 and E6 on the new protocol with the same scripts and parameters. Table~\ref{tab:experiments} lists all experiments.
+\textbf{RQ1:} How closely does the registered twin match the physical rig on each device? \textbf{RQ2:} How long does an edit take to reach an XR client, and an XR edit to reach the web, over Wi-Fi and after a dropped link? \textbf{RQ3:} Do the step checks catch wrong parts? \textbf{RQ4:} Does the XR guide reduce assembly errors and time compared with a paper drawing? Table~\ref{tab:experiments} lists the experiments.
 
 \begin{table}[!t]
 \caption{Experiments}
@@ -539,136 +459,48 @@ The conference experiments E1--E7 ran on one laptop (Intel Core i5-10300H, 16~GB
 \toprule
 \textbf{ID} & \textbf{Question} & \textbf{Status}\\
 \midrule
-E1 & Simulator output on the seed network & In \cite{spatialtwin2026conf}\\
-E2 & Simulator runtime, 5--2{,}000 parts & In \cite{spatialtwin2026conf}\\
-E3, E4 & Round trip; fan-out to 1--50 peers & In \cite{spatialtwin2026conf}\\
-E5 & Lost edits; events recovered after a disconnection & Before: \cite{spatialtwin2026conf}; after: \tbd{E5'}{re-run}\\
-E6 & Write failures under socket churn & Before: \cite{spatialtwin2026conf}; after: \tbd{E6'}{re-run}\\
-E7 & Frame rate, 5--200 parts & \tbd{E7'}{re-run to 500 parts with instancing}\\
-E8 & Solver validation & \tbd{E8}{planned}\\
-E9 & Sensor-to-client latency & \tbd{E9}{planned}\\
-E10 & Leak detection and localization & \tbd{E10}{planned}\\
-E11 & User study, AR guide vs.\ drawing & \tbd{E11}{planned}\\
+X1 & Registration error per device & \tbd{X1}{planned}\\
+X2 & Web-to-XR and XR-to-web latency; replay after a dropped link & \tbd{X2}{planned}\\
+X3 & Wrong parts refused by the step checks & \tbd{X3}{planned}\\
+X4 & User study, XR guide vs.\ drawing & \tbd{X4}{planned}\\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\emph{E11} is a within-subjects study with counterbalanced order. Each participant assembles two comparable rigs, one with a paper drawing and one with the AR guide. We record assembly errors (wrong part, wrong port, wrong orientation), errors caught before fitting, completion time, NASA-TLX workload \cite{hart1988tlx}, and SUS usability \cite{brooke1996sus}, and compare conditions with the Wilcoxon signed-rank test \cite{wilcoxon1945ranking}. \tbd{ETHICS}{Institutional ethics approval number; recruitment; n $\geq$ 12; exclusion criteria; consent.}
+\emph{X2} measures each direction on one clock, with the service on a laptop and the XR device on the same Wi-Fi network, at 1 to 10 clients, and repeats with the link dropped for 5 to 60~s while edits continue. \emph{X3} presents every wrong-part case from a catalogue-derived list (wrong type, material, size, diameter, rating, and orientation) and counts refusals and false refusals. \emph{X4} is a within-subjects study with counterbalanced order: each participant assembles two comparable rigs, one with a paper drawing and one with the XR guide. We record assembly errors (wrong part, port, or orientation), errors prevented by the guide, completion time, NASA-TLX workload \cite{hart1988tlx}, and SUS usability \cite{brooke1996sus}, and compare conditions with the Wilcoxon signed-rank test \cite{wilcoxon1945ranking}. \tbd{ETHICS}{Institutional ethics approval number; recruitment; n $\geq$ 12; exclusion criteria; consent.}
 
 \section{Results}
 \label{sec:results}
-\subsection{Baseline Simulator, Latency, and Rendering}
-Fig.~\ref{fig:sim}(a) shows the heuristic on the seed network at 40~psi, reproduced from \cite{spatialtwin2026conf}. Pressure falls monotonically from \pressTank~psi at the tank to \pressTap~psi at the tap, but flow ranges from \flowValve{} at the valve to \flowPipeA{} at Pipe~A along a single series run, which is the inconsistency the solver removes. In Fig.~\ref{fig:latency}, applying the payload that the event carries kept the 50-client median at \fanEventPfiftyF~ms, against \fanGetPfiftyF~ms for re-fetching the project. Fig.~\ref{fig:scale} shows that the heuristic handled 2{,}000 parts in \scaleTwoK~ms, while the frame rate fell below 60~FPS beyond about 50 parts.
+\subsection{Registration and Latency}
+\pending{X1/X2}{Registration error per device (median, p95). Latency CDFs web-to-XR and XR-to-web; events replayed after drops of 5--60~s, with lost or duplicated events (expected: none).}
 
-\begin{figure}[!t]
-\centering
-\begin{tikzpicture}
-\begin{axis}[paperaxis, width=\columnwidth, height=3.6cm, ybar, bar width=6pt, ymin=0, ymax=56, xtick=data, xticklabels from table={\tableProfile}{label}, ylabel={psi or model units}, title={(a) Pressure and flow at a 40~psi source}, nodes near coords, nodes near coords style={font=\tiny}, enlarge x limits=0.12, legend style={at={(1,0.98)}, anchor=north east, legend columns=2, /tikz/every even column/.append style={column sep=4pt}}, area legend]
-\addplot[fill=seriesA, draw=none] table[x expr=\coordindex, y=pressure]{\tableProfile};
-\addplot[fill=seriesB, draw=none] table[x expr=\coordindex, y=flow]{\tableProfile};
-\legend{Pressure, Flow}
-\end{axis}
-\end{tikzpicture}\\[1mm]
-\begin{tikzpicture}
-\begin{axis}[paperaxis, width=\columnwidth, height=3.4cm, xbar stacked, bar width=6pt, xmin=0, xmax=300, ytick=data, yticklabels from table={\tableBands}{label}, xlabel={Source pressure (psi)}, title={(b) Status against source pressure}, legend style={at={(0.5,-0.5)}, anchor=north, legend columns=3, /tikz/every even column/.append style={column sep=4pt}}, enlarge y limits=0.14, area legend]
-\addplot[fill=statusNormal, draw=ink, very thin] table[y expr=\coordindex, x=normal]{\tableBands};
-\addplot[fill=statusWarning, draw=ink, very thin] table[y expr=\coordindex, x=warning]{\tableBands};
-\addplot[fill=statusFailed, draw=ink, very thin] table[y expr=\coordindex, x=failed]{\tableBands};
-\legend{Normal, Warning, Failed}
-\end{axis}
-\end{tikzpicture}
-\caption{Simulator output on the seed network (E1). Pressure falls monotonically, but flow varies along a series path, so the model is not physically consistent. Thresholds fall in the order set by each part's rating and upstream loss.}
-\label{fig:sim}
-\end{figure}
-
-\begin{figure}[!t]
-\centering
-\begin{tikzpicture}
-\begin{axis}[paperaxis, width=\columnwidth, height=4.5cm, xmode=log, ymode=log, log basis x=10, log basis y=10, xtick={1,2,5,10,25,50}, xticklabels={1,2,5,10,25,50}, xmin=0.85, xmax=60, ymin=3, ymax=1000, ytick={5,10,20,50,100,200,500}, yticklabels={5,10,20,50,100,200,500}, minor tick style={draw=none}, ymajorgrids, xlabel={Subscribed clients}, ylabel={Action to peer (ms, log scale)}, legend style={at={(0.02,0.98)}, anchor=north west}, legend cell align=left, error bars/y dir=plus, error bars/y explicit, error bars/error bar style={thin}]
-\addplot[seriesB, thick, densely dashed, mark=square*, mark size=1.7pt, mark options={solid}] table[x=clients, y=p50, y error=err]{\tableFanGet};
-\addplot[seriesC, thick, densely dotted, mark=triangle*, mark size=2.1pt, mark options={solid}] table[x=clients, y=p50, y error=err]{\tableFanSim};
-\addplot[seriesA, thick, mark=*, mark size=1.6pt] table[x=clients, y=p50, y error=err]{\tableFanEvent};
-\addplot[ink, thin, dashed, forget plot] coordinates {(0.85,100) (60,100)};
-\node[font=\tiny, text=ink, anchor=south west, inner sep=1pt] at (axis cs:0.85,100) {100~ms budget for the whole sensor path};
-\legend{Event plus GET (earlier client), Simulation event, Update event (current client)}
-\end{axis}
-\end{tikzpicture}
-\caption{Action-to-peer latency on loopback (E4). Markers show medians and error bars reach the 95th percentile. The 100~ms line is context only: the target covers the full sensor path, which this experiment does not.}
-\label{fig:latency}
-\end{figure}
-
-\begin{figure}[!t]
-\centering
-\begin{tikzpicture}
-\begin{axis}[paperaxis, name=sa, width=0.53\columnwidth, height=4.2cm, xmode=log, ymode=log, log basis x=10, log basis y=10, xlabel={Components}, ylabel={Median runtime (ms)}, title={(a) Simulator}, ymajorgrids, minor tick style={draw=none}]
-\addplot[seriesA, thick, mark=*, mark size=1.5pt] table[x=n, y=median]{\tableScale};
-\end{axis}
-\begin{axis}[paperaxis, name=sb, at={(sa.east)}, anchor=west, xshift=11mm, width=0.53\columnwidth, height=4.2cm, xlabel={Components}, ylabel={Frames per second}, title={(b) Browser}, xmin=0, xmax=210, ymin=0, ymax=160, xtick={5,50,100,200}, ymajorgrids, legend style={at={(0.5,-0.42)}, anchor=north, legend columns=2, /tikz/every even column/.append style={column sep=3pt}}]
-\addplot[seriesA, thick, mark=*, mark size=1.5pt] table[x=n, y=idle]{\tableFrames};
-\addplot[seriesB, thick, densely dashed, mark=square*, mark size=1.5pt, mark options={solid}] table[x=n, y=sim]{\tableFrames};
-\addplot[ink, thin, dashed, forget plot] coordinates {(5,60) (200,60)};
-\ifdefined\framesMissing\else\legend{Idle, Simulating}\fi
-\end{axis}
-\end{tikzpicture}
-\caption{(a) Simulator runtime on series chains (E2). (b) Mean frame rate of the production build in Chromium (E7); the dashed line marks the 60~FPS target.}
-\label{fig:scale}
-\end{figure}
-
-\subsection{State Convergence Before and After}
-Table~\ref{tab:convergence} compares the baseline with the new protocol. In the baseline, one edit was lost in every trial when two clients edited different fields from one snapshot, and a client that disconnected received none of the \awaySent{} events sent in its absence.
-
-\begin{table}[!t]
-\caption{State Convergence Before and After the Protocol (E5)}
-\label{tab:convergence}
-\centering
-\footnotesize
-\begin{tabularx}{\columnwidth}{@{}Yrrr@{}}
-\toprule
-\textbf{Scenario} & \textbf{Trials} & \textbf{Lost, before} & \textbf{Lost, after}\\
-\midrule
-Stale snapshot, concurrent & \lostTrials & \lostConc & \tbd{E5'}{}\\
-Stale snapshot, sequential & \lostTrials & \lostSeq & \tbd{E5'}{}\\
-Fresh read first (control) & \lostTrials & \lostFresh & \tbd{E5'}{}\\
-\midrule
-\textbf{Scenario} & \textbf{Sent} & \textbf{Recv., before} & \textbf{Recv., after}\\
-\midrule
-Connected (control) & \awaySent & \awayControl & \tbd{E5'}{}\\
-Disconnected, reconnected & \awaySent & \awayReplayed & \tbd{E5'}{}\\
-\bottomrule
-\end{tabularx}
-\end{table}
-
-\pending{E6'}{Churn: failed writes before (\churnFailPct\%) and after, with write latency p50/p99 under churn, for 8 churn tasks and 25 steady subscribers over 60~s.}
-
-\subsection{Solver, Telemetry, and Leak Detection}
-\pending{E8--E10}{Results of Sections~\ref{sec:solver} and~\ref{sec:telemetry}.}
+\subsection{Step Checks}
+\pending{X3}{Refusals per wrong-part class; false refusals; time to validate a scan.}
 
 \subsection{User Study}
-\pending{E11}{Errors per assembly, errors prevented by the guide, completion time, NASA-TLX, SUS; medians, IQR, Wilcoxon $W$, $p$, effect size $r$; figure: paired errors and times per participant.}
+\pending{X4}{Errors per assembly, errors prevented, completion time, NASA-TLX, SUS; medians, IQR, Wilcoxon $W$, $p$, effect size $r$; figure of paired errors and times per participant.}
 
 \section{Discussion}
 \label{sec:discussion}
-The guarantees of Section~\ref{sec:guarantees} rest on one service process. That suits a laboratory rig or a small plant, and the conference results suggest it is not a bottleneck there, since the service used a small share of the 100~ms budget on loopback. Several processes would need a shared ordered log, such as a Redis stream or a Kafka topic partitioned by project, with the same \texttt{seq} and replay rules. Revision preconditions make conflicts visible rather than impossible: two users who change the same field still have to choose, and the guide's server-side rules extend the same idea from concurrent edits to physical mistakes.
-
-\pending{DISC}{Interpret E5'--E11: which faults are gone, what the residual latency budget is, how well emulated results may transfer to real sensors.}
+Putting the rules in the service trades a round trip per scan for a single definition of what is allowed. The alternative, checking on the device, would need the solver's pressures, the catalogue, and the plan on every headset, and any difference between devices would show up as a step one technician may take and another may not. \tbd{DISC}{Interpret X1--X4: is registration accurate enough for the joint tolerance; does the latency budget hold on Wi-Fi; which errors the guide prevented and which it could not.}
 
 \subsection{Threats to Validity}
-Emulated sensors reproduce the documented transfer functions and the noise we model, not every behaviour of real hardware, so E9 and E10 bound what hardware would show rather than predict it. All service measurements ran on one machine over loopback or an emulated network. The seed rig is small, and the solver's validation on the EPANET example networks shows agreement with EPANET, not with a physical rig. \tbd{TV}{User-study threats: participant pool (students), learning effects, novelty of AR.}
+One rig, one laboratory, and one Wi-Fi network limit how far the latency and registration results generalize. The step checks can only refuse what the catalogue and plan describe; a damaged part with a correct barcode passes. \tbd{TV}{User-study threats: participant pool (students), learning effects between the two rigs, novelty of XR.}
 
 \section{Conclusion}
 \label{sec:conclusion}
-SpatialTwin-XR now keeps web, sensor, and XR clients on one ordered, replayable state with revisioned writes and field ownership, which removes the consistency faults measured in its baseline. \tbd{CONC}{Summarize E5'--E11 results and the next step: bench-validating real ESP32 sensors against the emulator.}
+SpatialTwin-XR brings phone AR, HoloLens~2, and XREAL clients into one consistent digital twin of a plumbing assembly, and moves the decision of whether an assembly step is allowed from the client into the twin. \tbd{CONC}{Summarize X1--X4 and the next step.}
 
 \section*{Data and Code Availability}
-The source, benchmark scripts, raw results, and the scripts that generate every number and plot in this article are available at \tbd{DOI}{Zenodo DOI of the tagged release}.
+The source, the Unity client, the study materials, and the scripts that generate every number in this article are available at \tbd{DOI}{Zenodo DOI of the tagged release}.
 
 \section*{Acknowledgment}
-The authors thank the Department of Master of Computer Applications, RV College of Engineering\textsuperscript{\textregistered}, for laboratory access and academic guidance, and the open-source communities behind React Three Fiber, FastAPI, PostgreSQL, EPANET, and WNTR.
+The authors thank the Department of Master of Computer Applications, RV College of Engineering\textsuperscript{\textregistered}, for laboratory access and academic guidance, and the open-source communities behind Unity's AR Foundation, MRTK, React Three Fiber, and FastAPI.
 
 \balance
-\begin{thebibliography}{28}
-\bibitem{spatialtwin2026conf}
-G. K. J S, M. A. Prabhu, S. C, and A. Dharani, ``PipeLab: A multi-client Web3D digital twin for fluid networks,'' \tbd{CONF}{venue, pages, year, DOI once published}.
+\begin{thebibliography}{18}
+\bibitem{pipelab2026conf}
+G. K. J S, M. A. Prabhu, S. C, and A. Dharani, ``Toward a digital twin of plumbing assemblies: Consistent multi-client Web3D editing with an EPANET-backed solver,'' \tbd{CONF}{venue, pages, year, DOI once published}.
 
 \bibitem{grieves2017twin}
 M. Grieves and J. Vickers, ``Digital twin: Mitigating unpredictable, undesirable emergent behavior in complex systems,'' in \emph{Transdisciplinary Perspectives on Complex Systems}, F.-J. Kahlen, S. Flumerfelt, and A. Alves, Eds. Cham, Switzerland: Springer, 2017, pp. 85--113, doi: \href{https://doi.org/10.1007/978-3-319-38756-7_4}{10.1007/978-3-319-38756-7\_4}.
@@ -676,20 +508,8 @@ M. Grieves and J. Vickers, ``Digital twin: Mitigating unpredictable, undesirable
 \bibitem{kritzinger2018classification}
 W. Kritzinger, M. Karner, G. Traar, J. Henjes, and W. Sihn, ``Digital twin in manufacturing: A categorical literature review and classification,'' \emph{IFAC-PapersOnLine}, vol. 51, no. 11, pp. 1016--1022, 2018, \doi{10.1016/j.ifacol.2018.08.474}.
 
-\bibitem{maier2017esp32}
-A. Maier, A. Sharp, and Y. Vagapov, ``Comparative analysis and practical implementation of the ESP32 microcontroller module for the Internet of Things,'' in \emph{Proc. Internet Technol. Appl. (ITA)}, Wrexham, U.K., Sep. 2017, pp. 143--148, \doi{10.1109/ITECHA.2017.8101926}.
-
-\bibitem{evans2014web3d}
-A. Evans, M. Romeo, A. Bahrehmand, J. Agenjo, and J. Blat, ``3D graphics on the web: A survey,'' \emph{Comput. Graph.}, vol. 41, pp. 43--61, Jun. 2014, \doi{10.1016/j.cag.2014.02.002}.
-
-\bibitem{rfc9110}
-R. Fielding, M. Nottingham, and J. Reschke, Eds., ``HTTP semantics,'' Internet Eng. Task Force, RFC 9110, Jun. 2022, \doi{10.17487/RFC9110}.
-
-\bibitem{rossman2020epanet}
-L. Rossman, H. Woo, M. Tryby, F. Shang, R. Janke, and T. Haxton, ``EPANET 2.2 user manual,'' U.S. Environmental Protection Agency, Washington, DC, USA, Rep. EPA/600/R-20/133, 2020. [Online]. Available: \url{https://cfpub.epa.gov/si/si_public_record_report.cfm?dirEntryId=348882&Lab=CESER}
-
-\bibitem{klise2017wntr}
-K. A. Klise, M. Bynum, D. Moriarty, and R. Murray, ``A software framework for assessing the resilience of drinking water systems to disasters with an example earthquake case study,'' \emph{Environ. Model. Softw.}, vol. 95, pp. 420--431, Sep. 2017, \doi{10.1016/j.envsoft.2017.06.022}.
+\bibitem{tang2003ar}
+A. Tang, C. Owen, F. Biocca, and W. Mou, ``Comparative effectiveness of augmented reality in object assembly,'' in \emph{Proc. SIGCHI Conf. Hum. Factors Comput. Syst. (CHI)}, Ft. Lauderdale, FL, USA, Apr. 2003, pp. 73--80, \doi{10.1145/642611.642626}.
 
 \bibitem{tao2019industry}
 F. Tao, H. Zhang, A. Liu, and A. Y. C. Nee, ``Digital twin in industry: State-of-the-art,'' \emph{IEEE Trans. Ind. Informat.}, vol. 15, no. 4, pp. 2405--2415, Apr. 2019, \doi{10.1109/TII.2018.2873186}.
@@ -700,29 +520,8 @@ A. Fuller, Z. Fan, C. Day, and C. Barlow, ``Digital twin: Enabling technologies,
 \bibitem{liang2020bridge}
 C.-J. Liang, W. McGee, C. Menassa, and V. Kamat, ``Bi-directional communication bridge for state synchronization between digital twin simulations and physical construction robots,'' in \emph{Proc. 37th Int. Symp. Autom. Robot. Constr. (ISARC)}, Kitakyushu, Japan, Oct. 2020, pp. 1480--1487, \doi{10.22260/ISARC2020/0205}.
 
-\bibitem{lamport1978time}
-L. Lamport, ``Time, clocks, and the ordering of events in a distributed system,'' \emph{Commun. ACM}, vol. 21, no. 7, pp. 558--565, Jul. 1978, \doi{10.1145/359545.359563}.
-
-\bibitem{kung1981optimistic}
-H. T. Kung and J. T. Robinson, ``On optimistic methods for concurrency control,'' \emph{ACM Trans. Database Syst.}, vol. 6, no. 2, pp. 213--226, Jun. 1981, \doi{10.1145/319566.319567}.
-
 \bibitem{shapiro2011crdt}
 M. Shapiro, N. Pregui\c{c}a, C. Baquero, and M. Zawirski, ``Conflict-free replicated data types,'' in \emph{Proc. 13th Int. Symp. Stabilization, Safety, Secur. Distrib. Syst. (SSS)}, Grenoble, France, Oct. 2011, pp. 386--400, doi: \href{https://doi.org/10.1007/978-3-642-24550-3_29}{10.1007/978-3-642-24550-3\_29}.
-
-\bibitem{conejos2020water}
-P. Conejos Fuertes, F. Mart\'inez Alzamora, M. Herv\'as Carot, and J. C. Alonso Campos, ``Building and exploiting a digital twin for the management of drinking water distribution networks,'' \emph{Urban Water J.}, vol. 17, no. 8, pp. 704--713, 2020, \doi{10.1080/1573062X.2020.1771382}.
-
-\bibitem{pesantez2022covid}
-J. E. Pesantez, F. Alghamdi, S. Sabu, G. Mahinthakumar, and E. Z. Berglund, ``Using a digital twin to explore water infrastructure impacts during the COVID-19 pandemic,'' \emph{Sustain. Cities Soc.}, vol. 77, Art. no. 103520, Feb. 2022, \doi{10.1016/j.scs.2021.103520}.
-
-\bibitem{perez2011leak}
-R. P\'erez, V. Puig, J. Pascual, J. Quevedo, E. Landeros, and A. Peralta, ``Methodology for leakage isolation using pressure sensitivity analysis in water distribution networks,'' \emph{Control Eng. Pract.}, vol. 19, no. 10, pp. 1157--1167, Oct. 2011, \doi{10.1016/j.conengprac.2011.06.004}.
-
-\bibitem{page1954cusum}
-E. S. Page, ``Continuous inspection schemes,'' \emph{Biometrika}, vol. 41, no. 1/2, pp. 100--115, Jun. 1954, \doi{10.2307/2333009}.
-
-\bibitem{li2025platform}
-H. Li and T. Hong, ``A digital twin platform for building performance monitoring and optimization: Performance simulation and case studies,'' \emph{Build. Simul.}, vol. 18, no. 6, pp. 1561--1579, Jun. 2025, \doi{10.1007/s12273-025-1290-2}.
 
 \bibitem{lei2022labs}
 Z. Lei, H. Zhou, W. Hu, and G.-P. Liu, ``Web-based digital twin online laboratories: Methodologies and implementation,'' \emph{Digital Twin}, vol. 2, Art. no. 3, 2022, \doi{10.12688/digitaltwin.17563.2}.
@@ -730,17 +529,20 @@ Z. Lei, H. Zhou, W. Hu, and G.-P. Liu, ``Web-based digital twin online laborator
 \bibitem{leggett2025permafrost}
 H. Leggett, A. Bergstrom, O. Kuhlke, and S. Rowell, ``A permafrost tunnel digital twin: Web3D applications for infrastructure visualization and Arctic research,'' in \emph{Proc. 30th Int. Conf. 3D Web Technol.}, Sep. 2025, pp. 1--4, \doi{10.1145/3746237.3746291}.
 
+\bibitem{li2025platform}
+H. Li and T. Hong, ``A digital twin platform for building performance monitoring and optimization: Performance simulation and case studies,'' \emph{Build. Simul.}, vol. 18, no. 6, pp. 1561--1579, Jun. 2025, \doi{10.1007/s12273-025-1290-2}.
+
 \bibitem{rfc6455}
 I. Fette and A. Melnikov, ``The WebSocket protocol,'' Internet Eng. Task Force, RFC 6455, Dec. 2011, \doi{10.17487/RFC6455}.
 
 \bibitem{hlayel2025latency}
 M. Hlayel, H. Mahdin, and H. A. Mohd Adam, ``Latency analysis of WebSocket and industrial protocols in real-time digital twin integration,'' \emph{Int. J. Eng. Trends Technol.}, vol. 73, no. 1, pp. 120--135, Jan. 2025, \doi{10.14445/22315381/IJETT-V73I1P110}.
 
-\bibitem{amirkhanov2025evaluating}
-B. Amirkhanov, G. Amirkhanova, M. Kunelbayev, S. Adilzhanova, and M. Tokhtassyn, ``Evaluating HTTP, MQTT over TCP and MQTT over WebSocket for digital twin applications: A comparative analysis on latency, stability, and integration,'' \emph{Int. J. Innov. Res. Sci. Stud.}, vol. 8, no. 1, pp. 679--694, Jan. 2025, \doi{10.53894/ijirss.v8i1.4414}.
+\bibitem{rfc9110}
+R. Fielding, M. Nottingham, and J. Reschke, Eds., ``HTTP semantics,'' Internet Eng. Task Force, RFC 9110, Jun. 2022, \doi{10.17487/RFC9110}.
 
-\bibitem{tang2003ar}
-A. Tang, C. Owen, F. Biocca, and W. Mou, ``Comparative effectiveness of augmented reality in object assembly,'' in \emph{Proc. SIGCHI Conf. Hum. Factors Comput. Syst. (CHI)}, Ft. Lauderdale, FL, USA, Apr. 2003, pp. 73--80, \doi{10.1145/642611.642626}.
+\bibitem{kung1981optimistic}
+H. T. Kung and J. T. Robinson, ``On optimistic methods for concurrency control,'' \emph{ACM Trans. Database Syst.}, vol. 6, no. 2, pp. 213--226, Jun. 1981, \doi{10.1145/319566.319567}.
 
 \bibitem{hart1988tlx}
 S. G. Hart and L. E. Staveland, ``Development of NASA-TLX (Task Load Index): Results of empirical and theoretical research,'' in \emph{Human Mental Workload} (Advances in Psychology, vol. 52), P. A. Hancock and N. Meshkati, Eds. Amsterdam, The Netherlands: North-Holland, 1988, pp. 139--183, \doi{10.1016/S0166-4115(08)62386-9}.
