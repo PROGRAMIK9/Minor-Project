@@ -8,11 +8,28 @@ import type {
   CustomAsset,
   Vec3,
 } from "../domain/types";
-import { snapPlacement } from "../domain/placement";
+import {
+  depthFromSource,
+  isConnectablePort,
+  repairTapOutlets,
+  worldPort as portWorld,
+  realignFrom,
+  snapPlacement,
+} from "../domain/placement";
+import type { PlacementProbe, PlacementSnap } from "../domain/placement";
 import * as THREE from "three";
 import { projectApi } from "../services/api";
 import type { SimulatedLeak } from "../services/api";
 import { storeAsset } from "../services/assetStorage";
+import {
+  flowResistance,
+  hasVariants,
+  ratedPressure,
+  VARIANTS,
+} from "../domain/materials";
+
+export type Quality = "auto" | "high" | "low";
+export type PerfStats = { fps: number; calls: number; triangles: number; dpr: number };
 const id = () => crypto.randomUUID();
 const initial: ComponentEntity[] = [
   {
@@ -146,6 +163,54 @@ const initialConnections: Connection[] = [
     toPort: "inlet",
   },
 ];
+/**
+ * Apply a snap result for `component`: add its new edge, or splice it into an
+ * existing edge, then push everything downstream so the joints line up.
+ */
+function applySnap(
+  component: ComponentEntity,
+  snap: PlacementSnap,
+  components: ComponentEntity[],
+  connections: Connection[],
+) {
+  const added: Connection[] = [];
+  let removed: Connection | undefined;
+  let next = connections;
+  if (snap.connection) {
+    added.push({ ...snap.connection, id: id(), toComponent: component.id });
+  }
+  if (snap.connection && snap.splice) {
+    removed = connections.find((edge) => edge.id === snap.splice!.edgeId);
+    next = connections.filter((edge) => edge.id !== snap.splice!.edgeId);
+    added.push({
+      id: id(),
+      fromComponent: component.id,
+      fromPort: snap.splice.newPortId,
+      toComponent: snap.splice.otherComponent,
+      toPort: snap.splice.otherPort,
+    });
+  }
+  next = [...next, ...added];
+  // The returned list always contains `component` (new or updated).
+  const nextComponents = [
+    ...components.filter((c) => c.id !== component.id).map((c) => ({ ...c })),
+    component,
+  ];
+  const moved: ComponentEntity[] = [];
+  if (snap.splice && snap.connection) {
+    const ids = realignFrom(
+      component.id,
+      nextComponents,
+      next,
+      new Set([snap.connection.fromComponent]),
+    );
+    nextComponents.forEach((c) => {
+      if (ids.has(c.id)) moved.push(c);
+    });
+  }
+  return { components: nextComponents, connections: next, added, removed, moved };
+}
+
 type Store = {
   components: ComponentEntity[];
   connections: Connection[];
@@ -170,7 +235,7 @@ type Store = {
   selectCustomAsset: (asset: CustomAsset) => void;
   place: (
     type: ComponentType,
-    position: Vec3,
+    position: Vec3 | PlacementProbe,
     rotation: number,
     rotation3?: Vec3,
   ) => void;
@@ -178,6 +243,17 @@ type Store = {
   rotate: (id: string, rotation: number) => void;
   setRotation3: (id: string, rotation: Vec3) => void;
   setMaterial: (id: string, material: string) => void;
+  setVariant: (id: string, variantKey: string) => void;
+  /** Exploded-view factor, 0 = assembled, 1 = fully exploded. */
+  explode: number;
+  setExplode: (k: number) => void;
+  quality: Quality;
+  /** What "auto" resolved to on this device. */
+  resolvedQuality: "high" | "low";
+  setQuality: (q: Quality) => void;
+  setResolvedQuality: (q: "high" | "low") => void;
+  perf: PerfStats;
+  setPerf: (p: PerfStats) => void;
   setFluid: (id: string, fluid: string) => void;
   setAgeDays: (id: string, ageDays: number) => void;
   align: () => void;
@@ -220,6 +296,10 @@ export const useStore = create<Store>((set, get) => ({
   apiStatus: "connecting",
   apiError: null,
   connectionMode: false,
+  explode: 0,
+  quality: (localStorage.getItem("pipelab.quality") as Quality | null) ?? "auto",
+  resolvedQuality: "high",
+  perf: { fps: 0, calls: 0, triangles: 0, dpr: 1 },
   customAssets: [],
   activeCustom: null,
   initialize: async () => {
@@ -352,7 +432,12 @@ export const useStore = create<Store>((set, get) => ({
   },
   setSelected: (selected) => set({ selected }),
   setPlacing: (placing) =>
-    set({ placing, selected: null, connectionMode: false }),
+    set({
+      placing,
+      selected: null,
+      connectionMode: false,
+      ...(placing ? { explode: 0 } : {}),
+    }),
   setPlacementRotation3: (placementRotation3) => set({ placementRotation3 }),
   setConnectionMode: (connectionMode) => set({ connectionMode, placing: null }),
   addCustomAsset: async (asset) => {
@@ -362,7 +447,7 @@ export const useStore = create<Store>((set, get) => ({
   },
   setCustomAssets: (customAssets) => set({ customAssets }),
   selectCustomAsset: (asset) =>
-    set({ activeCustom: asset, placing: "custom", selected: null }),
+    set({ activeCustom: asset, placing: "custom", selected: null, explode: 0 }),
   place: (type, position, rotation, rotation3) => {
     const def = catalog.find((c) => c.type === type)!;
     const state = get();
@@ -380,8 +465,8 @@ export const useStore = create<Store>((set, get) => ({
       type,
       name: custom?.name ?? def.name,
       position: snap.position,
-      rotation,
-      rotation3: orient,
+      rotation: snap.rotation3[1],
+      rotation3: snap.rotation3,
       material: custom?.material ?? String(def.properties.material),
       diameter: Number(def.properties.diameter ?? .25),
       length: Number(def.properties.length ?? 1),
@@ -405,19 +490,30 @@ export const useStore = create<Store>((set, get) => ({
       lifeDays: 3650,
       customAssetId: custom?.id,
     };
-    const connection: Connection | undefined = snap.connection
-      ? { ...snap.connection, id: id(), toComponent: component.id }
-      : undefined;
-    set((s) => ({
-      components: [...s.components, component],
-      connections: connection ? [...s.connections, connection] : s.connections,
+    const result = applySnap(
+      component,
+      snap,
+      state.components,
+      state.connections,
+    );
+    set({
+      components: result.components,
+      connections: result.connections,
       placing: null,
       selected: component.id,
-    }));
+    });
     const projectId = get().projectId;
     if (projectId) {
       void projectApi.addComponent(projectId, component).then(() =>
-        connection ? projectApi.addConnection(projectId, connection) : undefined
+        Promise.all([
+          result.removed
+            ? projectApi.deleteConnection(projectId, result.removed.id)
+            : undefined,
+          ...result.added.map((edge) =>
+            projectApi.addConnection(projectId, edge)
+          ),
+          ...result.moved.map((c) => projectApi.updateComponent(projectId, c)),
+        ])
       ).catch((error) => syncError(set, error));
     }
   },
@@ -467,16 +563,57 @@ export const useStore = create<Store>((set, get) => ({
   setMaterial: (componentId, material) => {
     const component = get().components.find((c) => c.id === componentId);
     if (!component) return;
-    const updated = { ...component, material };
+    // Material drives both the look and the pressure rating (Barlow).
+    const updated = {
+      ...component,
+      material,
+      maxPressure: component.type === "tank"
+        ? component.maxPressure
+        : ratedPressure(material, component.diameter),
+    };
     set((s) => ({
       components: s.components.map((c) => c.id === componentId ? updated : c),
     }));
-    if (get().projectId) {
-      void projectApi.updateComponent(get().projectId!, updated).catch(
-        (error) => syncError(set, error),
-      );
+    const projectId = get().projectId;
+    if (projectId) {
+      void projectApi.updateComponent(projectId, updated).then(() =>
+        get().refreshSimulation()
+      ).catch((error) => syncError(set, error));
     }
   },
+  setVariant: (componentId, variantKey) => {
+    const component = get().components.find((c) => c.id === componentId);
+    const variant = VARIANTS.find((v) => v.key === variantKey);
+    if (!component || !variant || !hasVariants(component)) return;
+    const updated = {
+      ...component,
+      diameter: variant.diameter,
+      maxPressure: ratedPressure(component.material, variant.diameter),
+      // Valves carry twice the resistance of plain bore at the same size.
+      flowResistance: flowResistance(variant.diameter) *
+        (component.type === "valve" ? 2 : 1),
+    };
+    set((s) => ({
+      components: s.components.map((c) => c.id === componentId ? updated : c),
+    }));
+    const projectId = get().projectId;
+    if (projectId) {
+      void projectApi.updateComponent(projectId, updated).then(() =>
+        get().refreshSimulation()
+      ).catch((error) => syncError(set, error));
+    }
+  },
+  setExplode: (explode) =>
+    set({
+      explode: Math.max(0, Math.min(1, explode)),
+      ...(explode > 0 ? { placing: null, connectionMode: false } : {}),
+    }),
+  setQuality: (quality) => {
+    localStorage.setItem("pipelab.quality", quality);
+    set({ quality });
+  },
+  setResolvedQuality: (resolvedQuality) => set({ resolvedQuality }),
+  setPerf: (perf) => set({ perf }),
   setFluid: (componentId, fluid) => {
     const component = get().components.find((c) => c.id === componentId);
     if (!component) return;
@@ -506,9 +643,22 @@ export const useStore = create<Store>((set, get) => ({
     }
   },
   align: () => {
+    const before = get();
+    if (!before.components.length) return;
+    // Clean up any part wired onto a tap's spout before aligning.
+    const repair = repairTapOutlets(before.components, before.connections, id);
+    if (repair.removed.length || repair.added.length) {
+      set({ connections: repair.connections });
+      if (before.projectId) {
+        const projectId = before.projectId;
+        void Promise.all([
+          ...repair.removed.map((edge) => projectApi.deleteConnection(projectId, edge.id)),
+          ...repair.added.map((edge) => projectApi.addConnection(projectId, edge)),
+        ]).catch((error) => syncError(set, error));
+      }
+    }
     const state = get();
     const next = state.components.map((c) => ({ ...c }));
-    if (!next.length) return;
     // Aligning a selected, unconnected component should snap it to the nearest
     // available port, using the same port geometry as placement.
     const selected = state.selected
@@ -528,26 +678,40 @@ export const useStore = create<Store>((set, get) => ({
       const remainingConnections = state.connections.filter((edge) =>
         !selectedEdges.includes(edge)
       );
+      const others = next.filter((component) =>
+        component.id !== selected.id && !oldNeighborIds.has(component.id)
+      );
       const snap = snapPlacement(
         selected.type,
         selected.position,
         selected.rotation3 ?? [0, selected.rotation, 0],
-        next.filter((component) => component.id !== selected.id && !oldNeighborIds.has(component.id)),
+        others,
         remainingConnections,
         Number.POSITIVE_INFINITY,
       );
       if (snap.connection) {
-        selected.position = snap.position;
-        const connection: Connection = { ...snap.connection, id: id(), toComponent: selected.id };
-        set({
-          components: next,
-          connections: [...remainingConnections, connection],
-        });
+        const moved = {
+          ...selected,
+          position: snap.position,
+          rotation: snap.rotation3[1],
+          rotation3: snap.rotation3,
+        };
+        const result = applySnap(moved, snap, next, remainingConnections);
+        set({ components: result.components, connections: result.connections });
         if (state.projectId) {
+          const projectId = state.projectId;
           void Promise.all([
-            projectApi.updateComponent(state.projectId, selected),
-            ...selectedEdges.map((edge) => projectApi.deleteConnection(state.projectId!, edge.id)),
-            projectApi.addConnection(state.projectId, connection),
+            projectApi.updateComponent(projectId, moved),
+            ...selectedEdges.map((edge) =>
+              projectApi.deleteConnection(projectId, edge.id)
+            ),
+            result.removed
+              ? projectApi.deleteConnection(projectId, result.removed.id)
+              : undefined,
+            ...result.added.map((edge) =>
+              projectApi.addConnection(projectId, edge)
+            ),
+            ...result.moved.map((c) => projectApi.updateComponent(projectId, c)),
           ]).catch((error) => syncError(set, error));
         }
         return;
@@ -626,10 +790,63 @@ export const useStore = create<Store>((set, get) => ({
       occupied.add(`${edge.toComponent}:${edge.toPort}`);
     });
     const freePorts = (component: ComponentEntity) => component.ports.filter(
-      (port) => !occupied.has(`${component.id}:${port.id}`),
+      (port) =>
+        !occupied.has(`${component.id}:${port.id}`) &&
+        isConnectablePort(component.type, port.id),
     );
     const leftPorts = freePorts(left), rightPorts = freePorts(right);
-    if (!leftPorts.length || !rightPorts.length) return;
+    if (!leftPorts.length || !rightPorts.length) {
+      // One side has no open end (e.g. pipe1 already feeds the tap). Insert the
+      // other part into that joint instead: pipe1 → pipe2 → tap.
+      const host = leftPorts.length ? right : left;
+      const inserted = host === left ? right : left;
+      const insertedFree = host === left ? rightPorts : leftPorts;
+      if (insertedFree.length < 2) return;
+      const depth = depthFromSource(state.components, state.connections);
+      const center = new THREE.Vector3(...inserted.position);
+      const options = state.connections.flatMap((edge) => {
+        const hostIsFrom = edge.fromComponent === host.id;
+        if (!hostIsFrom && edge.toComponent !== host.id) return [];
+        const mateId = hostIsFrom ? edge.toComponent : edge.fromComponent;
+        if (mateId === inserted.id) return [];
+        // Only push parts that are downstream of the host.
+        if ((depth.get(mateId) ?? Infinity) < (depth.get(host.id) ?? Infinity)) return [];
+        const port = host.ports.find((p) => p.id === (hostIsFrom ? edge.fromPort : edge.toPort));
+        if (!port) return [];
+        return [{ edge, port, mateId, matePort: hostIsFrom ? edge.toPort : edge.fromPort,
+          distance: portWorld(host, port).distanceTo(center) }];
+      }).sort((x, y) => x.distance - y.distance);
+      const choice = options[0];
+      if (!choice) return;
+      const hostWorld = portWorld(host, choice.port);
+      const [near, far] = [...insertedFree].sort((x, y) =>
+        portWorld(inserted, x).distanceTo(hostWorld) - portWorld(inserted, y).distanceTo(hostWorld)
+      );
+      const a: Connection = { id: id(), fromComponent: host.id, fromPort: choice.port.id, toComponent: inserted.id, toPort: near.id };
+      const b: Connection = { id: id(), fromComponent: inserted.id, fromPort: far.id, toComponent: choice.mateId, toPort: choice.matePort };
+      const connections = [...state.connections.filter((edge) => edge !== choice.edge), a, b];
+      const components = state.components.map((c) => ({ ...c }));
+      // Move the inserted part onto the host's end, then push the rest along.
+      realignFrom(host.id, components, connections, new Set(
+        state.connections.filter((edge) => edge !== choice.edge &&
+          (edge.fromComponent === host.id || edge.toComponent === host.id))
+          .map((edge) => edge.fromComponent === host.id ? edge.toComponent : edge.fromComponent),
+      ));
+      const changed = components.filter((c, i) =>
+        c.position.some((v, k) => v !== state.components[i].position[k])
+      );
+      set({ components, connections, connectionMode: false });
+      if (state.projectId) {
+        const projectId = state.projectId;
+        void Promise.all([
+          projectApi.deleteConnection(projectId, choice.edge.id),
+          projectApi.addConnection(projectId, a),
+          projectApi.addConnection(projectId, b),
+          ...changed.map((c) => projectApi.updateComponent(projectId, c)),
+        ]).catch((error) => syncError(set, error));
+      }
+      return;
+    }
 
     // When one endpoint is a newly placed, unconnected component, move it so
     // its chosen port meets the existing endpoint. Its other port stays free

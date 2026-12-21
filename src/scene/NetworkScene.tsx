@@ -12,6 +12,7 @@ import {
   Grid,
   Html,
   OrbitControls,
+  PerformanceMonitor,
   PerspectiveCamera,
 } from "@react-three/drei";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -24,6 +25,9 @@ import type {
   CustomAsset,
 } from "../domain/types";
 import { snapPlacement } from "../domain/placement";
+import { materialPreset, variantFor } from "../domain/materials";
+import { detectLowEndDevice, segments } from "./quality";
+import type { PlacementProbe } from "../domain/placement";
 
 function CenteredModel({ object }: { object: THREE.Object3D }) {
   const model = useMemo(() => {
@@ -79,19 +83,27 @@ function ComponentMesh(
   const connect = useStore((s) => s.connect);
   const place = useStore((s) => s.place);
   const rotate = useStore((s) => s.rotate);
+  const low = useStore((s) => s.resolvedQuality === "low");
+  const exploding = useStore((s) => s.explode > 0);
+  const seg = (n: number) => segments(n, low);
+  // Configurator: the chosen material sets the PBR look, the size variant
+  // sets the bore. Status colours still override so faults stay visible.
+  const look = materialPreset(c.material);
+  const bore = variantFor(c.diameter).scale;
   const color = ghost
     ? "#a7ed70"
     : c.status === "failed"
     ? "#ff5262"
     : c.status === "warning"
     ? "#ffbd4a"
-    : c.type === "pipe"
-    ? "#97a9a9"
-    : c.type === "valve"
-    ? "#dcae61"
-    : c.type === "tank"
-    ? "#8fa5a5"
-    : "#65c9d4";
+    : look.color;
+  const surface = {
+    color,
+    metalness: ghost ? .2 : look.metalness,
+    roughness: look.roughness,
+    transparent: ghost || look.opacity < 1,
+    opacity: ghost ? .5 : look.opacity,
+  };
   const uploadedAsset = useStore((s) =>
     s.customAssets.find((asset) => asset.id === c.customAssetId)
   );
@@ -105,9 +117,8 @@ function ComponentMesh(
       return;
     }
     if (placing) {
-      // A click on an existing component should not place through it.
+      // The canvas-level handler places the ghost; don't select or drag.
       e.stopPropagation();
-      setSelected(c.id);
       return;
     }
     // Let the containing scene group start the drag for selected components.
@@ -119,69 +130,53 @@ function ComponentMesh(
       rotation={c.rotation3 ?? [0, c.rotation, 0]}
       onPointerDown={down}
     >
-      {(c.type === "pipe" || c.type === "curved-pipe") && c.type === "pipe" && (
-        <>
+      {c.type === "pipe" && (
+        <group scale={[1, bore, bore]}>
           <mesh castShadow rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[.15, .15, 1.9, 24, 1, true]} />
-            <meshStandardMaterial
-              color={color}
-              metalness={.65}
-              roughness={.3}
-              side={THREE.DoubleSide}
-              transparent
-              opacity={ghost ? .48 : 1}
-            />
+            <cylinderGeometry args={[.15, .15, 1.9, seg(24), 1, true]} />
+            <meshStandardMaterial {...surface} side={THREE.DoubleSide} />
           </mesh>
           <mesh rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[.115, .115, 1.86, 20, 1, true]} />
+            <cylinderGeometry args={[.115, .115, 1.86, seg(20), 1, true]} />
             <meshStandardMaterial color="#161f20" side={THREE.DoubleSide} />
           </mesh>
           {[-.95, .95].map((x) => (
             <mesh key={x} position={[x, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-              <torusGeometry args={[.15, .035, 8, 24]} />
+              <torusGeometry args={[.15, .035, 6, seg(24)]} />
               <meshStandardMaterial color="#c1cecc" metalness={.8} />
             </mesh>
           ))}
-        </>
+        </group>
       )}
       {c.type === "curved-pipe" && (
         <group rotation={[0, Math.PI / 2, 0]}>
           <mesh castShadow rotation={[0, 0, 0]}>
-            <torusGeometry args={[.62, .15, 18, 32, Math.PI / 2]} />
-            <meshStandardMaterial
-              color={color}
-              metalness={.55}
-              roughness={.32}
-              side={THREE.DoubleSide}
-              transparent
-              opacity={ghost ? .5 : 1}
-            />
+            <torusGeometry args={[.62, .15 * bore, seg(18), seg(32), Math.PI / 2]} />
+            <meshStandardMaterial {...surface} side={THREE.DoubleSide} />
           </mesh>
           <mesh rotation={[0, 0, 0]}>
-            <torusGeometry args={[.62, .115, 14, 32, Math.PI / 2]} />
+            <torusGeometry args={[.62, .115 * bore, seg(14), seg(32), Math.PI / 2]} />
             <meshStandardMaterial color="#161f20" side={THREE.DoubleSide} />
           </mesh>
           <mesh position={[.62, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-            <torusGeometry args={[.15, .03, 8, 20]} />
+            <torusGeometry args={[.15 * bore, .03, 6, seg(20)]} />
             <meshStandardMaterial color="#c1cecc" metalness={.8} />
           </mesh>
           <mesh position={[0, 0, -.62]}>
-            <torusGeometry args={[.15, .03, 8, 20]} />
+            <torusGeometry args={[.15 * bore, .03, 6, seg(20)]} />
             <meshStandardMaterial color="#c1cecc" metalness={.8} />
           </mesh>
         </group>
       )}
       {c.type === "valve" && (
         <>
-          <mesh castShadow rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[.15, .15, .78, 16]} />
-            <meshStandardMaterial
-              color={color}
-              metalness={.8}
-              roughness={.22}
-              transparent={ghost}
-              opacity={ghost ? .5 : 1}
-            />
+          <mesh
+            castShadow
+            rotation={[0, 0, Math.PI / 2]}
+            scale={[bore, 1, bore]}
+          >
+            <cylinderGeometry args={[.15, .15, .78, seg(16)]} />
+            <meshStandardMaterial {...surface} />
           </mesh>
           <mesh position={[0, .3, 0]} castShadow>
             <boxGeometry args={[.08, .55, .08]} />
@@ -196,12 +191,8 @@ function ComponentMesh(
       {c.type === "tank" && (
         <>
           <mesh position={[0, .25, 0]} castShadow>
-            <cylinderGeometry args={[.48, .48, 1.35, 32]} />
-            <meshStandardMaterial
-              color={color}
-              metalness={.75}
-              roughness={.27}
-            />
+            <cylinderGeometry args={[.48, .48, 1.35, seg(32)]} />
+            <meshStandardMaterial {...surface} />
           </mesh>
           <mesh position={[0, .94, 0]}>
             <cylinderGeometry args={[.48, .48, .08, 32]} />
@@ -220,8 +211,8 @@ function ComponentMesh(
       {c.type === "tap" && (
         <group>
           <mesh position={[0, .04, 0]} castShadow>
-            <cylinderGeometry args={[.09, .09, .56, 12]} />
-            <meshStandardMaterial color={color} metalness={.85} />
+            <cylinderGeometry args={[.09, .09, .56, seg(12)]} />
+            <meshStandardMaterial {...surface} />
           </mesh>
           <mesh
             position={[.13, .27, 0]}
@@ -251,8 +242,8 @@ function ComponentMesh(
           </mesh>
         </group>
       )}
-      {!ghost && selected && (
-        <Html
+      {!ghost && selected && !exploding && (
+        <Html zIndexRange={[4, 0]}
           center
           position={[0, 1.03, 0]}
           distanceFactor={11}
@@ -284,11 +275,7 @@ function ComponentMesh(
           <>
             <mesh castShadow>
               <boxGeometry args={[.8, .45, .45]} />
-              <meshStandardMaterial
-                color={color}
-                metalness={.45}
-                roughness={.35}
-              />
+              <meshStandardMaterial {...surface} />
             </mesh>
             <mesh position={[-.5, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
               <cylinderGeometry args={[.13, .13, .2, 16]} />
@@ -420,7 +407,7 @@ function WaterJet(
           </mesh>
         ),
       )}
-      <Html center position={[0, outlet ? .64 : .05, 0]}>
+      <Html zIndexRange={[4, 0]} center position={[0, outlet ? .64 : .05, 0]}>
         <span className={`water-tag ${broken ? "break" : ""}`}>
           {broken
             ? `BREAK · ${Math.round(pressure)} PSI`
@@ -456,8 +443,74 @@ function HandCursor({ position }: { position: THREE.Vector3 }) {
     </group>
   );
 }
+/** Smoothly animated exploded-view factor (critically damped toward the target). */
+function useExplodeFactor() {
+  const target = useStore((s) => s.explode);
+  const [k, setK] = useState(target);
+  const current = useRef(target);
+  useFrame((_, dt) => {
+    if (Math.abs(current.current - target) < .001) {
+      if (current.current !== target) {
+        current.current = target;
+        setK(target);
+      }
+      return;
+    }
+    // Exponential smoothing: x += (target − x)·(1 − e^(−λ·dt))
+    current.current = THREE.MathUtils.damp(current.current, target, 7, dt);
+    setK(current.current);
+  });
+  return k;
+}
+
+/** Feeds FPS, draw calls and triangles to the HUD twice a second. */
+function PerfProbe({ dpr }: { dpr: number }) {
+  const setPerf = useStore((s) => s.setPerf);
+  const acc = useRef({ frames: 0, time: 0, fps: 0 });
+  const { gl } = useThree();
+  useFrame((_, dt) => {
+    const a = acc.current;
+    a.frames++;
+    a.time += dt;
+    if (a.time >= .5) {
+      const fps = a.frames / a.time;
+      a.fps = a.fps ? a.fps * .6 + fps * .4 : fps;
+      setPerf({
+        fps: Math.round(a.fps),
+        calls: gl.info.render.calls,
+        triangles: gl.info.render.triangles,
+        dpr,
+      });
+      a.frames = 0;
+      a.time = 0;
+    }
+  });
+  return null;
+}
+
 function SceneContents() {
-  const components = useStore((s) => s.components);
+  const realComponents = useStore((s) => s.components);
+  const lowQuality = useStore((s) => s.resolvedQuality === "low");
+  const k = useExplodeFactor();
+  const exploded = k > .01;
+  // Exploded view: p' = p + s·k·(p − c), c = assembly centroid. Purely a view
+  // transform; stored positions and connections are never changed.
+  const components = useMemo(() => {
+    if (!exploded || !realComponents.length) return realComponents;
+    const c = realComponents.reduce(
+      (acc, x) => acc.add(new THREE.Vector3(...x.position)),
+      new THREE.Vector3(),
+    ).divideScalar(realComponents.length);
+    const spread = .85;
+    return realComponents.map((x) => {
+      const p = new THREE.Vector3(...x.position);
+      const offset = p.clone().sub(c).multiplyScalar(spread * k);
+      // Lift parts slightly so stacked joints separate vertically too.
+      offset.y += k * .45;
+      const out = p.add(offset);
+      return { ...x, position: [out.x, out.y, out.z] as [number, number, number] };
+    });
+  }, [realComponents, exploded, k]);
   const running = useStore((s) => s.running);
   const pressure = useStore((s) => s.pressure);
   const leaks = useStore((s) => s.leaks);
@@ -466,22 +519,115 @@ function SceneContents() {
   const connections = useStore((s) => s.connections);
   const connectionMode = useStore((s) => s.connectionMode);
   const disconnect = useStore((s) => s.disconnect);
-  const [ghostPosition, setGhostPosition] = useState<[number, number, number]>([
-    0,
-    .2,
-    0,
-  ]);
+  const [probe, setProbe] = useState<PlacementProbe>({
+    kind: "point",
+    point: [0, .2, 0],
+  });
+  const ghostPosition = probe.point;
   const rotation3 = useStore((s) => s.placementRotation3);
   const setPlacementRotation3 = useStore((s) => s.setPlacementRotation3);
   const [dragging, setDragging] = useState(false);
   const [handPosition, setHandPosition] = useState(new THREE.Vector3(0, 0, 0));
-  const place = useStore((s) => s.place);
   const setSelected = useStore((s) => s.setSelected);
   const move = useStore((s) => s.move);
   const remove = useStore((s) => s.remove);
   const rotate = useStore((s) => s.rotate);
   const setRotation3 = useStore((s) => s.setRotation3);
   const { camera, gl } = useThree();
+  const controls = useThree((s) => s.controls) as
+    | { target: THREE.Vector3 }
+    | null;
+  // Mouse-driven placement: the ghost floats at `depth` along the mouse ray.
+  // Mouse left/right/up/down moves it on screen; the wheel pushes it farther
+  // or pulls it nearer. A click (without dragging) places it.
+  const placementRef = useRef({
+    depth: 12,
+    ndc: new THREE.Vector2(),
+    down: null as null | { x: number; y: number },
+  });
+  useEffect(() => {
+    if (!placing) return;
+    const element = gl.domElement;
+    const state = placementRef.current;
+    const target = controls?.target ?? new THREE.Vector3();
+    state.depth = camera.position.distanceTo(target);
+    const raycaster = new THREE.Raycaster();
+    const update = () => {
+      raycaster.setFromCamera(state.ndc, camera);
+      const { origin, direction } = raycaster.ray;
+      const point = origin.clone().addScaledVector(direction, state.depth);
+      const step = .25;
+      const snapped: [number, number, number] = [
+        Math.round(point.x / step) * step,
+        Math.max(.15, Math.round(point.y / step) * step),
+        Math.round(point.z / step) * step,
+      ];
+      setProbe({
+        kind: "ray",
+        origin: [origin.x, origin.y, origin.z],
+        direction: [direction.x, direction.y, direction.z],
+        point: snapped,
+      });
+    };
+    const toNdc = (e: PointerEvent | WheelEvent) => {
+      const rect = element.getBoundingClientRect();
+      state.ndc.set(
+        (e.clientX - rect.left) / rect.width * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1,
+      );
+    };
+    const onMove = (e: PointerEvent) => {
+      toNdc(e);
+      update();
+    };
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      toNdc(e);
+      state.depth = THREE.MathUtils.clamp(
+        state.depth * (1 + Math.sign(e.deltaY) * .08),
+        2,
+        60,
+      );
+      update();
+    };
+    const onDown = (e: PointerEvent) => {
+      state.down = e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
+    };
+    const onUp = (e: PointerEvent) => {
+      const down = state.down;
+      state.down = null;
+      if (!down || e.button !== 0) return;
+      // Treat it as a click only if the mouse barely moved (otherwise it was an orbit drag).
+      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return;
+      toNdc(e);
+      update();
+      const s = useStore.getState();
+      if (!s.placing) return;
+      raycaster.setFromCamera(state.ndc, camera);
+      const { origin, direction } = raycaster.ray;
+      const point = origin.clone().addScaledVector(direction, state.depth);
+      s.place(s.placing, {
+        kind: "ray",
+        origin: [origin.x, origin.y, origin.z],
+        direction: [direction.x, direction.y, direction.z],
+        point: [
+          Math.round(point.x * 4) / 4,
+          Math.max(.15, Math.round(point.y * 4) / 4),
+          Math.round(point.z * 4) / 4,
+        ],
+      }, s.placementRotation3[1], s.placementRotation3);
+    };
+    element.addEventListener("pointermove", onMove);
+    element.addEventListener("wheel", onWheel, { passive: false });
+    element.addEventListener("pointerdown", onDown);
+    element.addEventListener("pointerup", onUp);
+    return () => {
+      element.removeEventListener("pointermove", onMove);
+      element.removeEventListener("wheel", onWheel);
+      element.removeEventListener("pointerdown", onDown);
+      element.removeEventListener("pointerup", onUp);
+    };
+  }, [placing, camera, gl, controls]);
   const activeCustom = useStore((s) => s.activeCustom);
   const preview = placing === "custom"
     ? {
@@ -570,8 +716,8 @@ function SceneContents() {
         ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "w", "W", "s", "S"]
           .includes(e.key)
       ) {
-        const c = components.find((x) => x.id === selected);
-        if (c) {
+        const c = realComponents.find((x) => x.id === selected);
+        if (c && !exploded) {
           e.preventDefault();
           const axis = document.body.dataset.moveAxis;
           const p: [number, number, number] = [...c.position];
@@ -612,6 +758,8 @@ function SceneContents() {
     placing,
     selected,
     components,
+    realComponents,
+    exploded,
     move,
     remove,
     rotate,
@@ -625,40 +773,40 @@ function SceneContents() {
         bounds.expandByPoint(new THREE.Vector3(...c.position))
       );
       const sphere = bounds.getBoundingSphere(new THREE.Sphere());
-      const controls = gl.domElement.parentElement?.querySelector("canvas");
-      void controls;
-      camera.position.set(
-        sphere.center.x + 8,
-        sphere.center.y + 7,
-        sphere.center.z + 9,
+      // Fit the bounding sphere (plus part size) in the vertical FOV:
+      // d = r / sin(fov / 2), keeping the current viewing direction.
+      const radius = sphere.radius + 1.2;
+      const fov = THREE.MathUtils.degToRad(
+        (camera as THREE.PerspectiveCamera).fov ?? 42,
       );
+      const distance = radius / Math.sin(fov / 2) * .8;
+      const target = controls?.target ?? new THREE.Vector3();
+      const direction = camera.position.clone().sub(target).normalize();
+      if (direction.lengthSq() < .5) direction.set(.55, .5, .65).normalize();
+      target.copy(sphere.center);
+      camera.position.copy(sphere.center).addScaledVector(direction, distance);
       camera.lookAt(sphere.center);
     };
     window.addEventListener("pipelab:frame-scene", frame);
     return () => window.removeEventListener("pipelab:frame-scene", frame);
-  }, [camera, components, gl]);
-  const getPos = (
-    e: ThreeEvent<PointerEvent>,
-  ): [number, number, number] => [
-    Math.round(e.point.x * 2) / 2,
-    Math.round(e.point.y * 2) / 2,
-    Math.round(e.point.z * 2) / 2,
-  ];
+  }, [camera, components, controls]);
   return (
     <>
       <ambientLight intensity={1.4} />
       <directionalLight
         position={[4, 8, 5]}
         intensity={2.4}
-        castShadow
-        shadow-mapSize={[2048, 2048]}
+        castShadow={!lowQuality}
+        shadow-mapSize={[1024, 1024]}
       />
-      <pointLight
-        position={[-4, 4, 1]}
-        intensity={18}
-        color="#7bb9bb"
-        distance={16}
-      />
+      {!lowQuality && (
+        <pointLight
+          position={[-4, 4, 1]}
+          intensity={18}
+          color="#7bb9bb"
+          distance={16}
+        />
+      )}
       <Grid
         args={[40, 40]}
         position={[0, -.04, 0]}
@@ -674,13 +822,9 @@ function SceneContents() {
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
         position={[0, 0, 0]}
-        onPointerMove={(e) => {
-          if (placing) setGhostPosition(getPos(e));
-        }}
         onPointerDown={(e) => {
           e.stopPropagation();
-          if (placing) place(placing, getPos(e), rotation3[1], rotation3);
-          else if (!selected) setSelected(null);
+          if (!placing && !selected) setSelected(null);
         }}
       >
         <planeGeometry args={[100, 100]} />
@@ -710,10 +854,14 @@ function SceneContents() {
           new THREE.Vector3(0, 1, 0),
           delta.clone().normalize(),
         );
-        const aligned = len <= .2;
+        const aligned = !exploded && len <= .2;
         const flowing = running && aligned && pressure > 0 &&
           (a.flow > 0 || b.flow > 0);
-        const color = aligned ? (flowing ? "#4eb8df" : "#a6b5b1") : "#e3a66d";
+        const color = exploded
+          ? "#8fa3a0"
+          : aligned
+          ? (flowing ? "#4eb8df" : "#a6b5b1")
+          : "#e3a66d";
         return (
           <group
             key={c.id}
@@ -798,7 +946,7 @@ function SceneContents() {
           </group>
         );
       })}
-      {running &&
+      {running && !exploded &&
         leaks.map((leak) => (
           <WaterJet
             key={`${leak.component_id}-${leak.port_id}`}
@@ -844,7 +992,7 @@ function SceneContents() {
             }
             if (!placing) {
               setSelected(c.id);
-              if (c.type !== "tap") {
+              if (c.type !== "tap" && !exploded) {
                 setDragging(true);
                 setHandPosition(new THREE.Vector3(...c.position));
               }
@@ -853,12 +1001,23 @@ function SceneContents() {
           onPointerUp={() => setDragging(false)}
         >
           <ComponentMesh component={c} />
+          {k > .35 && (
+            <Html zIndexRange={[4, 0]}
+              center
+              position={[c.position[0], c.position[1] + .95, c.position[2]]}
+              distanceFactor={8}
+              style={{ pointerEvents: "none", opacity: Math.min(1, (k - .35) * 3) }}
+            >
+              <span className="explode-label">
+                {c.name}
+                <small>{c.material}</small>
+              </span>
+            </Html>
+          )}
           {c.type === "tap" && selected === c.id && (
-            <Html center position={[0, .9, 0]} distanceFactor={10}>
+            <Html zIndexRange={[4, 0]} center position={[0, .9, 0]} distanceFactor={10}>
               <span className={`tap-state-tag ${c.open ? "open" : "closed"}`}>
-                {c.open
-                  ? "● OPEN · USE INSPECTOR TO CLOSE"
-                  : "● CLOSED · USE INSPECTOR TO OPEN"}
+                {c.open ? "Outlet open" : "Outlet closed"}
               </span>
             </Html>
           )}
@@ -868,29 +1027,45 @@ function SceneContents() {
       {base && (() => {
         const snap = snapPlacement(
           placing!,
-          ghostPosition,
+          probe,
           rotation3,
           components,
           connections,
         );
         return (
-          <group
-            position={snap.position}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              place(placing!, ghostPosition, rotation3[1], rotation3);
-            }}
-          >
-            <ComponentMesh
-              component={{
-                ...base,
-                position: [0, 0, 0],
-                rotation3,
-                rotation: rotation3[1],
-              }}
-              ghost
-            />
-          </group>
+          <>
+            <group position={snap.position}>
+              <ComponentMesh
+                component={{
+                  ...base,
+                  position: [0, 0, 0],
+                  rotation3: snap.rotation3,
+                  rotation: snap.rotation3[1],
+                }}
+                ghost
+              />
+            </group>
+            {snap.target && (
+              <mesh position={snap.target}>
+                <sphereGeometry args={[.13, 16, 16]} />
+                <meshBasicMaterial
+                  color={snap.splice ? "#f0b45a" : "#b3ef77"}
+                  transparent
+                  opacity={.75}
+                  depthTest={false}
+                />
+              </mesh>
+            )}
+            {!snap.target && (
+              <mesh
+                position={[snap.position[0], .01, snap.position[2]]}
+                rotation={[-Math.PI / 2, 0, 0]}
+              >
+                <ringGeometry args={[.18, .24, 24]} />
+                <meshBasicMaterial color="#a7ed70" transparent opacity={.6} />
+              </mesh>
+            )}
+          </>
         );
       })()}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -.052, 0]}>
@@ -899,12 +1074,13 @@ function SceneContents() {
       </mesh>
       <OrbitControls
         enabled={!dragging}
+        enableDamping={!lowQuality}
+        enableZoom={!placing}
         makeDefault
         target={[0, 0, 0]}
         minDistance={3}
         maxDistance={60}
         maxPolarAngle={Math.PI / 1.95}
-        enableDamping
         dampingFactor={.09}
         zoomSpeed={.8}
         rotateSpeed={.65}
@@ -1161,14 +1337,54 @@ export default function NetworkScene() {
     return <div className="scene-loading">Preparing network view…</div>;
   }
   if (!webglAvailable) return <StaticNetwork />;
+  return <AdaptiveCanvas onError={() => setWebglAvailable(false)} />;
+}
+
+/**
+ * Render-quality strategy for low-end devices:
+ * 1. Detect weak hardware before creating the GL context (cores, memory,
+ *    GPU string, mobile UA) and start on the "low" profile.
+ * 2. "low": no MSAA, no shadow maps, no fill light, half the geometry
+ *    segments, DPR capped at 1.
+ * 3. At runtime PerformanceMonitor watches the frame rate and steps the DPR
+ *    down/up; if it keeps failing it falls back to "low" for good.
+ */
+function AdaptiveCanvas({ onError }: { onError: () => void }) {
+  const quality = useStore((s) => s.quality);
+  const setResolvedQuality = useStore((s) => s.setResolvedQuality);
+  const detected = useMemo(() => detectLowEndDevice(), []);
+  const [fellBack, setFellBack] = useState(false);
+  const low = quality === "low" || (quality === "auto" && (detected.low || fellBack));
+  const maxDpr = low ? 1 : Math.min(window.devicePixelRatio || 1, 1.75);
+  const [dpr, setDpr] = useState(maxDpr);
+  useEffect(() => {
+    setResolvedQuality(low ? "low" : "high");
+    setDpr(maxDpr);
+  }, [low, maxDpr, setResolvedQuality]);
   return (
-    <CanvasErrorBoundary onError={() => setWebglAvailable(false)}>
+    <CanvasErrorBoundary onError={onError}>
       <Canvas
-        shadows
-        dpr={[1, 1.5]}
-        gl={{ antialias: true, powerPreference: "low-power" }}
+        // Antialias is fixed at context creation, so switching profile remounts.
+        key={low ? "low" : "high"}
+        shadows={!low}
+        dpr={dpr}
+        gl={{
+          antialias: !low,
+          powerPreference: low ? "low-power" : "high-performance",
+          stencil: false,
+        }}
         fallback={<StaticNetwork />}
       >
+        <PerformanceMonitor
+          bounds={() => [45, 58]}
+          flipflops={3}
+          onDecline={() => setDpr((d) => Math.max(.6, +(d - .25).toFixed(2)))}
+          onIncline={() => setDpr((d) => Math.min(maxDpr, +(d + .25).toFixed(2)))}
+          onFallback={() => {
+            if (quality === "auto") setFellBack(true);
+          }}
+        />
+        <PerfProbe dpr={dpr} />
         <PerspectiveCamera makeDefault position={[9, 8, 11]} fov={42} />
         <SceneContents />
       </Canvas>

@@ -1,29 +1,47 @@
 import { useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import {
   Activity,
   AlertTriangle,
+  BarChart3,
   Box,
   ChevronDown,
   CircleHelp,
-  Cloud,
   Droplets,
+  Expand,
   Gauge,
   Grid2X2,
   Layers3,
-  MoreHorizontal,
+  Link2,
+  MonitorSmartphone,
+  MousePointer2,
   Move3D,
+  Palette,
   Pause,
   Play,
   Plus,
+  RotateCcw,
   RotateCw,
-  Settings2,
+  Ruler,
+  Scan,
+  Shrink,
+  SlidersHorizontal,
   Trash2,
   Wrench,
+  X,
   Zap,
 } from "lucide-react";
 import NetworkScene from "../scene/NetworkScene";
 import { catalog } from "../domain/catalog";
+import {
+  hasVariants,
+  MATERIALS,
+  normalizedDiameter,
+  VARIANTS,
+  variantFor,
+} from "../domain/materials";
 import { useStore } from "../state/stores";
+import type { Quality } from "../state/stores";
 import type { ComponentType } from "../domain/types";
 import { listStoredAssets } from "../services/assetStorage";
 
@@ -35,8 +53,37 @@ const icons: Record<ComponentType, string> = {
   tank: "▤",
   custom: "◇",
 };
+
+type Workflow = "build" | "simulate" | "diagnose" | "repair";
+type InspectorTab = "configure" | "status" | "transform";
+
+/** A labelled group of toolbar controls. */
+function ToolGroup(
+  { label, children }: { label: string; children: ReactNode },
+) {
+  return (
+    <div className="tool-group" role="group" aria-label={label}>
+      <span className="tool-group-label">{label}</span>
+      <div className="tool-group-body">{children}</div>
+    </div>
+  );
+}
+
+const HELP: [string, string][] = [
+  ["Drag empty space", "Orbit camera"],
+  ["Scroll", "Zoom (while placing: nearer / farther)"],
+  ["Right-drag", "Pan"],
+  ["Click a part", "Select · drag to move"],
+  ["Q / E", "Rotate 90° on the chosen axis"],
+  ["X / Y / Z", "Lock movement to an axis"],
+  ["Arrow keys · W / S", "Nudge selection"],
+  ["Delete", "Remove selection"],
+  ["Esc", "Cancel placement"],
+];
+
 export default function App() {
   const components = useStore((s) => s.components),
+    connections = useStore((s) => s.connections),
     selectedId = useStore((s) => s.selected),
     setSelected = useStore((s) => s.setSelected),
     placing = useStore((s) => s.placing),
@@ -49,10 +96,16 @@ export default function App() {
     reset = useStore((s) => s.reset),
     diagnostic = useStore((s) => s.diagnostic),
     remove = useStore((s) => s.remove),
-    rotate = useStore((s) => s.rotate),
     move = useStore((s) => s.move),
     setRotation3 = useStore((s) => s.setRotation3),
     setMaterial = useStore((s) => s.setMaterial),
+    setVariant = useStore((s) => s.setVariant),
+    explode = useStore((s) => s.explode),
+    setExplode = useStore((s) => s.setExplode),
+    quality = useStore((s) => s.quality),
+    resolvedQuality = useStore((s) => s.resolvedQuality),
+    setQuality = useStore((s) => s.setQuality),
+    perf = useStore((s) => s.perf),
     setFluid = useStore((s) => s.setFluid),
     setAgeDays = useStore((s) => s.setAgeDays),
     align = useStore((s) => s.align),
@@ -66,13 +119,17 @@ export default function App() {
     initialize = useStore((s) => s.initialize),
     apiStatus = useStore((s) => s.apiStatus),
     apiError = useStore((s) => s.apiError);
-  const [tab, setTab] = useState<"build" | "simulate" | "diagnose" | "repair">(
-    "build",
-  );
+  const [tab, setTab] = useState<Workflow>("build");
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("configure");
   const [filter, setFilter] = useState("");
   const [notice, setNotice] = useState("");
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [viewMenuOpen, setViewMenuOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(
+    () => localStorage.getItem("pipelab.stats") === "1",
+  );
   const [moveAxis, setMoveAxis] = useState<"free" | "x" | "y" | "z">("free");
-  const [rotateAxis, setRotateAxis] = useState<"x" | "y" | "z">("z");
+  const [rotateAxis, setRotateAxis] = useState<"x" | "y" | "z">("y");
   const [customOpen, setCustomOpen] = useState(false);
   const [customName, setCustomName] = useState("");
   const [customDescription, setCustomDescription] = useState("");
@@ -81,6 +138,12 @@ export default function App() {
   const [customAgeDays, setCustomAgeDays] = useState(0);
   const [customFile, setCustomFile] = useState<File | null>(null);
   const selected = components.find((c) => c.id === selectedId);
+  const exploded = explode > 0;
+
+  const flash = (message: string, ms = 1600) => {
+    setNotice(message);
+    setTimeout(() => setNotice(""), ms);
+  };
   const turn = (direction: number) => {
     const index = rotateAxis === "x" ? 0 : rotateAxis === "y" ? 1 : 2;
     if (placing) {
@@ -97,6 +160,13 @@ export default function App() {
       setRotation3(selected.id, r);
     }
   };
+  const frameScene = () =>
+    window.dispatchEvent(new CustomEvent("pipelab:frame-scene"));
+  const toggleExplode = () => {
+    setExplode(exploded ? 0 : 1);
+    // Re-frame once the explode animation has settled.
+    setTimeout(frameScene, 650);
+  };
   const groups = useMemo(
     () =>
       catalog.filter((c) =>
@@ -111,6 +181,12 @@ export default function App() {
       useStore.getState().setCustomAssets(assets)
     ).catch(() => {});
   }, [initialize]);
+  useEffect(() => {
+    localStorage.setItem("pipelab.stats", statsOpen ? "1" : "0");
+  }, [statsOpen]);
+  useEffect(() => {
+    document.body.dataset.rotateAxis = rotateAxis;
+  }, [rotateAxis]);
   const readModel = async (file: File) => {
     const format = file.name.split(".").pop()?.toLowerCase();
     if (format !== "glb" && format !== "obj" && format !== "fbx") {
@@ -121,7 +197,8 @@ export default function App() {
       reader.onload = () => typeof reader.result === "string"
         ? resolve(reader.result)
         : reject(new Error("Could not read model file"));
-      reader.onerror = () => reject(reader.error ?? new Error("Could not read model file"));
+      reader.onerror = () =>
+        reject(reader.error ?? new Error("Could not read model file"));
       reader.readAsDataURL(file);
     });
     return { format, dataUrl, fileName: file.name };
@@ -129,18 +206,15 @@ export default function App() {
   const launchSimulation = async () => {
     if (running) {
       stop();
-      setNotice("Simulation stopped");
-      setTimeout(() => setNotice(""), 1600);
+      flash("Simulation stopped");
       return;
     }
     await run();
     if (useStore.getState().running) {
       setTab("diagnose");
-      setNotice("Simulation started");
-      setTimeout(() => setNotice(""), 1600);
+      flash("Simulation started");
     } else {
-      setNotice("Simulation could not reach the API");
-      setTimeout(() => setNotice(""), 2200);
+      flash("Simulation could not reach the API", 2200);
     }
   };
   const repair = () => {
@@ -149,530 +223,733 @@ export default function App() {
     setPlacing(diagnostic.rootCause.type);
     setTab("repair");
   };
+  const status = apiStatus === "connected"
+    ? { label: "Synced", tone: "ok" }
+    : apiStatus === "connecting"
+    ? { label: "Connecting…", tone: "pending" }
+    : { label: "Offline · local only", tone: "error" };
+  const canTransform = Boolean(selected || placing) && !exploded;
+  const placingName = placing === "custom"
+    ? activeCustom?.name
+    : catalog.find((c) => c.type === placing)?.name;
+
   return (
     <main className="app-shell">
       <header className="topbar">
         <div className="brand">
           <div className="brand-mark">
-            <Droplets size={19} />
+            <Droplets size={18} />
           </div>
           <div>
             <strong>
               Pipe<span>Lab</span>
             </strong>
-            <small>HYDRAULIC SYSTEMS STUDIO</small>
+            <small>Hydraulic systems studio</small>
           </div>
         </div>
-        <div className="project-name">
-          <span className="live-dot" /> <span>UNTITLED SYSTEM</span>
-          <ChevronDown size={13} />
-          <span className="save-state">
-            <Cloud size={14} /> All changes saved
-          </span>
-        </div>
+        <button className="project-name" title="Project">
+          Untitled system <ChevronDown size={14} />
+        </button>
         <div className="top-actions">
-          <button className="icon-button" title="Help">
-            <CircleHelp size={17} />
-          </button>
-          <button className="icon-button" title="Settings">
-            <Settings2 size={17} />
-          </button>
-          <span className="divider" />
-          <button className="avatar">AM</button>
+          <span
+            className={`sync-chip ${status.tone}`}
+            title={apiError ?? "Project state is saved to the API"}
+          >
+            <i /> {status.label}
+          </span>
+          <div className="popover-anchor">
+            <button
+              className={`icon-button ${helpOpen ? "active" : ""}`}
+              title="Controls"
+              aria-expanded={helpOpen}
+              onClick={() => setHelpOpen(!helpOpen)}
+            >
+              <CircleHelp size={18} />
+            </button>
+            {helpOpen && (
+              <div className="popover help-popover" role="dialog">
+                <div className="popover-head">
+                  <strong>Controls</strong>
+                  <button
+                    className="icon-button"
+                    aria-label="Close"
+                    onClick={() => setHelpOpen(false)}
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+                <dl>
+                  {HELP.map(([key, action]) => (
+                    <div key={key}>
+                      <dt>{key}</dt>
+                      <dd>{action}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            )}
+          </div>
+          <span className="avatar">AM</span>
         </div>
       </header>
+
       <div className="workspace">
         <aside className="tool-rail panel">
-          <span className="eyebrow">WORKFLOW</span>
-          <div className="mode-tabs">
-            <button className={tab === "build" ? "active" : ""} onClick={() => setTab("build")}><Grid2X2 size={16} /> Build</button>
-            <button className={tab === "simulate" ? "active" : ""} onClick={() => setTab("simulate")}><Activity size={16} /> Simulate</button>
-            <button className={tab === "diagnose" ? "active" : ""} onClick={() => setTab("diagnose")}><AlertTriangle size={16} /> Diagnose{diagnostic.rootCause && <i className="tab-alert" />}</button>
-            <button className={tab === "repair" ? "active" : ""} onClick={() => setTab("repair")}><Wrench size={16} /> Repair</button>
-          </div>
-          <div className="rail-pressure">
-            <label><Gauge size={15} /> Source pressure <b>{pressure} PSI</b></label>
-            <input aria-label="Source pressure PSI" type="range" min="0" max="200" step="5" value={pressure} onChange={(e) => setPressure(Number(e.target.value))} />
-            <div className="rail-pressure-stepper"><button onClick={() => setPressure(Math.max(0, pressure - 5))}>−</button><input aria-label="Source pressure value" type="number" min="0" max="200" value={pressure} onChange={(e) => setPressure(Number(e.target.value))} /><button onClick={() => setPressure(Math.min(200, pressure + 5))}>+</button></div>
+          <span className="eyebrow">Workflow</span>
+          <nav className="mode-tabs">
+            {([
+              ["build", Grid2X2, "Build"],
+              ["simulate", Activity, "Simulate"],
+              ["diagnose", AlertTriangle, "Diagnose"],
+              ["repair", Wrench, "Repair"],
+            ] as const).map(([id, Icon, label]) => (
+              <button
+                key={id}
+                className={tab === id ? "active" : ""}
+                onClick={() => setTab(id)}
+              >
+                <Icon size={16} /> {label}
+                {id === "diagnose" && diagnostic.rootCause && (
+                  <i className="tab-alert" />
+                )}
+              </button>
+            ))}
+          </nav>
+          <div className="card rail-pressure">
+            <label>
+              <Gauge size={15} /> Source pressure <b>{pressure} PSI</b>
+            </label>
+            <input
+              aria-label="Source pressure PSI"
+              type="range"
+              min="0"
+              max="200"
+              step="5"
+              value={pressure}
+              onChange={(e) => setPressure(Number(e.target.value))}
+            />
+            <div className="stepper-row">
+              <button onClick={() => setPressure(Math.max(0, pressure - 5))}>
+                −
+              </button>
+              <input
+                aria-label="Source pressure value"
+                type="number"
+                min="0"
+                max="200"
+                value={pressure}
+                onChange={(e) => setPressure(Number(e.target.value))}
+              />
+              <button onClick={() => setPressure(Math.min(200, pressure + 5))}>
+                +
+              </button>
+            </div>
           </div>
           <div className="rail-actions">
-            <button className="reset-button" title="Restore the original starter components" onClick={reset}>RESET INITIAL</button>
-            <button className="run-button" onClick={launchSimulation}>{running ? <Pause size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}{running ? "STOP SIMULATION" : "START SIMULATION"}</button>
+            <button
+              className="btn"
+              title="Restore the original starter components"
+              onClick={reset}
+            >
+              <RotateCcw size={14} /> Reset scene
+            </button>
+            <button className="btn primary" onClick={launchSimulation}>
+              {running
+                ? <Pause size={14} fill="currentColor" />
+                : <Play size={14} fill="currentColor" />}
+              {running ? "Stop simulation" : "Run simulation"}
+            </button>
           </div>
         </aside>
+
         <section className="viewport">
           <div className="viewport-toolbar">
-            <div className="breadcrumb">
-              Workspace <span>/</span> Main network{" "}
-              <span className="canvas-label">3D VIEW</span>
-            </div>
-            <div className="view-tools">
-              <span className={`connection-status ${apiStatus}`}>
-                <i /> {apiStatus === "connected"
-                  ? "API CONNECTED"
-                  : apiStatus === "connecting"
-                  ? "CONNECTING"
-                  : "API OFFLINE"}
-              </span>
-              <button className="view-btn" onClick={() => setSelected(null)}>
-                <Move3D size={14} /> Select
-              </button>
-              <div className="axis-tools">
-                {(["free", "x", "y", "z"] as const).map((axis) => (
-                  <button
-                    key={axis}
-                    className={moveAxis === axis ? "selected" : ""}
-                    onClick={() => {
-                      setMoveAxis(axis);
-                      document.body.dataset.moveAxis = axis;
-                    }}
-                  >
-                    {axis.toUpperCase()}
-                  </button>
-                ))}
-              </div>
-              <div
-                className="rotate-tools"
-                title="Choose an axis, then turn by 90 degrees"
-              >
-                <span>ROTATE</span>
-                {(["x", "y", "z"] as const).map((axis) => (
-                  <button
-                    key={axis}
-                    className={rotateAxis === axis ? "selected" : ""}
-                    aria-label={`Rotate around ${axis.toUpperCase()} axis`}
-                    onClick={() => {
-                      setRotateAxis(axis);
-                      document.body.dataset.rotateAxis = axis;
-                    }}
-                  >
-                    {axis.toUpperCase()}
-                  </button>
-                ))}
-                <button
-                  className="turn-button"
-                  aria-label="Rotate 90 degrees counterclockwise"
-                  disabled={!placing && !selected}
-                  onClick={() => turn(-1)}
-                >
-                  −90°
-                </button>
-                <button
-                  className="turn-button"
-                  aria-label="Rotate 90 degrees clockwise"
-                  disabled={!placing && !selected}
-                  onClick={() => turn(1)}
-                >
-                  <RotateCw size={12} /> +90°
-                </button>
-              </div>
+            <ToolGroup label="Edit">
               <button
-                className="view-btn"
+                className={`btn ghost ${!selected && !placing ? "active" : ""}`}
+                title="Select (clear selection)"
+                onClick={() => {
+                  setSelected(null);
+                  setPlacing(null);
+                }}
+              >
+                <MousePointer2 size={14} /> Select
+              </button>
+              {selected && !exploded && (
+                <div className="segmented" title="Lock drag movement to an axis">
+                  <Move3D size={13} />
+                  {(["free", "x", "y", "z"] as const).map((axis) => (
+                    <button
+                      key={axis}
+                      className={`axis-${axis} ${moveAxis === axis ? "active" : ""}`}
+                      onClick={() => {
+                        setMoveAxis(axis);
+                        document.body.dataset.moveAxis = axis;
+                      }}
+                    >
+                      {axis === "free" ? "Free" : axis.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {canTransform && (
+                <div className="segmented" title="Rotate by 90° around an axis">
+                  <RotateCw size={13} />
+                  {(["x", "y", "z"] as const).map((axis) => (
+                    <button
+                      key={axis}
+                      className={`axis-${axis} ${rotateAxis === axis ? "active" : ""}`}
+                      aria-label={`Rotate around ${axis.toUpperCase()} axis`}
+                      onClick={() => setRotateAxis(axis)}
+                    >
+                      {axis.toUpperCase()}
+                    </button>
+                  ))}
+                  <button aria-label="Rotate −90°" onClick={() => turn(-1)}>
+                    <RotateCcw size={13} />
+                  </button>
+                  <button aria-label="Rotate +90°" onClick={() => turn(1)}>
+                    <RotateCw size={13} />
+                  </button>
+                </div>
+              )}
+            </ToolGroup>
+            <ToolGroup label="View">
+              <button
+                className={`btn ghost ${exploded ? "active" : ""}`}
+                title="Exploded view: pull the assembly apart"
+                onClick={toggleExplode}
+              >
+                {exploded ? <Shrink size={14} /> : <Expand size={14} />}
+                {exploded ? "Assemble" : "Explode"}
+              </button>
+              {exploded && (
+                <input
+                  className="explode-slider"
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(explode * 100)}
+                  aria-label="Exploded view amount"
+                  onChange={(e) => setExplode(Number(e.target.value) / 100)}
+                />
+              )}
+              <button
+                className="btn ghost icon-only"
+                title="Frame all components"
+                onClick={frameScene}
+              >
+                <Scan size={14} />
+              </button>
+              <div className="popover-anchor">
+                <button
+                  className={`btn ghost icon-only ${viewMenuOpen ? "active" : ""}`}
+                  title="Render settings"
+                  aria-expanded={viewMenuOpen}
+                  onClick={() => setViewMenuOpen(!viewMenuOpen)}
+                >
+                  <SlidersHorizontal size={14} />
+                </button>
+                {viewMenuOpen && (
+                  <div className="popover view-popover" role="dialog">
+                    <div className="popover-head">
+                      <strong>Render settings</strong>
+                      <button
+                        className="icon-button"
+                        aria-label="Close"
+                        onClick={() => setViewMenuOpen(false)}
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                    <label className="field-label">
+                      <MonitorSmartphone size={12} /> Quality
+                    </label>
+                    <div className="segmented full" role="radiogroup" aria-label="Render quality">
+                      {([
+                        ["auto", "Auto"],
+                        ["high", "High"],
+                        ["low", "Low-end"],
+                      ] as const).map(([id, label]) => (
+                        <button
+                          key={id}
+                          role="radio"
+                          aria-checked={quality === id}
+                          className={quality === id ? "active" : ""}
+                          onClick={() => setQuality(id as Quality)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="hint">
+                      Running on the <b>{resolvedQuality}</b> profile.
+                      {quality === "auto" &&
+                        " Auto starts low on weak devices and steps resolution with the frame rate."}
+                    </p>
+                    <button
+                      className={`btn toggle ${statsOpen ? "on" : ""}`}
+                      onClick={() => setStatsOpen(!statsOpen)}
+                    >
+                      <BarChart3 size={14} />
+                      {statsOpen ? "Hide render stats" : "Show render stats"}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </ToolGroup>
+            <ToolGroup label="Assembly">
+              <button
+                className="btn ghost"
                 title="Snap each connected pair together"
+                disabled={exploded}
                 onClick={() => {
                   align();
-                  setNotice("Connected ports aligned");
-                  setTimeout(() => setNotice(""), 1600);
+                  flash("Connected ports aligned");
                 }}
               >
                 <Layers3 size={14} /> Align
               </button>
-              <button
-                className="view-btn"
-                onClick={() =>
-                  window.dispatchEvent(new CustomEvent("pipelab:frame-scene"))}
-                title="Frame all components"
-              >
-                <Grid2X2 size={14} />
-              </button>
-            </div>
+            </ToolGroup>
           </div>
+
           <div className="scene-wrap">
             <NetworkScene />
-            <div className="scene-hud">
-              <div className="hud-pill">
-                <span className="live-dot" /> SCENE LIVE
-              </div>
-              <div className="hud-axis">
-                <span>Y</span>
-                <i />
-                <b>X</b>
-                <em>Z</em>
-              </div>
-              <div className="nav-help">
-                Drag empty space · orbit &nbsp;|&nbsp; Wheel · zoom
-                &nbsp;|&nbsp; Shift + drag · pan
-              </div>
+            <div className="scene-overlay top-left">
+              {exploded && <span className="chip">Exploded view</span>}
+              {connectionMode && (
+                <span className="chip accent">
+                  Connect mode · click the part to join
+                </span>
+              )}
+              {statsOpen && (
+                <span className="chip mono" aria-label="Render performance">
+                  <b>{perf.fps}</b> fps · {perf.calls} draws ·{" "}
+                  {(perf.triangles / 1000).toFixed(1)}k tris · dpr {perf.dpr}
+                </span>
+              )}
             </div>
             {placing && (
               <div className="placement-tip">
-                <span className="tip-key">CLICK</span> place component{" "}
-                <span className="tip-sep" />{" "}
-                <span className="tip-key">Q / E</span> rotate{" "}
-                <span className="tip-sep" />{" "}
-                <span className="tip-key">ESC</span> cancel
+                <strong>Placing {placingName}</strong>
+                <span><kbd>Mouse</kbd> move</span>
+                <span><kbd>Scroll</kbd> nearer / farther</span>
+                <span><kbd>Click</kbd> place</span>
+                <span><kbd>Q</kbd>/<kbd>E</kbd> rotate</span>
+                <span><kbd>Esc</kbd> cancel</span>
               </div>
             )}
-            <div className="view-cube">
-              <div className="cube-top">TOP</div>
-              <div className="cube-face">FRONT</div>
-              <span className="cube-compass">N</span>
-            </div>
+            {apiError && <div className="api-error">{apiError}</div>}
           </div>
-          {apiError && <div className="api-error">{apiError}</div>}
-          <div className="viewport-status">
-            <span>
-              <i className="status-dot green" /> {components.length} components
+
+          <footer className="status-strip">
+            <span>{components.length} parts</span>
+            <span>{connections.length} connections</span>
+            <span className={running ? "live" : ""}>
+              <i className="dot" /> {running ? "Simulating" : "Idle"}
             </span>
-            <span>
-              <i className="status-dot teal" />{" "}
-              {useStore.getState().connections.length} connections
+            <span>Render · {resolvedQuality}</span>
+            <span className="status-hint">
+              Drag to orbit · scroll to zoom · right-drag to pan
             </span>
-            <span>
-              GRID <b>0.5 m</b>
-            </span>
-            <span className="status-right">PERSPECTIVE · SCROLL TO ZOOM</span>
-          </div>
-          <div className="timeline">
-            <span className="timeline-title">SYSTEM PRESSURE</span>
-            <div className="timeline-line">
-              <span style={{ left: "17%" }} />
-              <span style={{ left: "52%" }} />
-              <span style={{ left: "89%" }} />
-            </div>
-            <span className="timeline-time">
-              00:00:00 <i>● LIVE</i>
-            </span>
-          </div>
+          </footer>
         </section>
+
         <aside className="properties panel">
-          <div className="panel-heading">
-            <div>
-              <span className="eyebrow">INSPECTOR</span>
-              <h2>Properties</h2>
-            </div>
-            <button className="subtle-icon">
-              <MoreHorizontal size={18} />
-            </button>
-          </div>
           {selected
             ? (
               <>
-                <div className="selected-object">
+                <div className="inspector-head">
                   <div className={`object-preview ${selected.type}`}>
                     {icons[selected.type]}
                   </div>
-                  <div>
-                    <h3>{selected.name}</h3>
-                    <span className="component-id">
-                      COMPONENT · {selected.id.slice(0, 8).toUpperCase()}
+                  <div className="inspector-title">
+                    <h2>{selected.name}</h2>
+                    <span className="meta">
+                      {selected.material} ·{" "}
+                      {hasVariants(selected)
+                        ? variantFor(selected.diameter).key
+                        : "Vessel"} · {selected.id.slice(0, 6).toUpperCase()}
                     </span>
                   </div>
+                  <span className={`state-chip ${selected.status}`}>
+                    {selected.status}
+                  </span>
                 </div>
-                {selected.customAssetId && customAssets.find((asset) => asset.id === selected.customAssetId)?.description && (
-                  <p className="inspector-description">{customAssets.find((asset) => asset.id === selected.customAssetId)?.description}</p>
+                {selected.customAssetId &&
+                  customAssets.find((asset) =>
+                    asset.id === selected.customAssetId
+                  )?.description && (
+                  <p className="inspector-description">
+                    {customAssets.find((asset) =>
+                      asset.id === selected.customAssetId
+                    )?.description}
+                  </p>
                 )}
-                <div className="property-section">
-                  <div className="section-label">
-                    LIVE STATUS{" "}
-                    <span className={`state-chip ${selected.status}`}>
-                      {selected.status.toUpperCase()}
-                    </span>
-                  </div>
-                  <div className="metric-row">
-                    <span>Pressure</span>
-                    <b>
-                      {selected.pressure.toFixed(1)} <small>PSI</small>
-                    </b>
-                  </div>
-                  <div className="metric-row">
-                    <span>Flow rate</span>
-                    <b>
-                      {selected.flow.toFixed(1)} <small>L/MIN</small>
-                    </b>
-                  </div>
-                  <div className="metric-row">
-                    <span>Health</span>
-                    <b>
-                      {Math.round(selected.health ?? 100)} <small>%</small>
-                    </b>
-                  </div>
-                  <div className="metric-row">
-                    <span>Estimated service life</span>
-                    <b>
-                      {selected.lifeDays === undefined
-                        ? "Run simulation"
-                        : `${selected.lifeDays} days`}
-                    </b>
-                  </div>
-                </div>
-                <div className="property-section">
-                  <div className="section-label">CONFIGURATION</div>
-                  <label className="field-label">Flowing fluid</label>
-                  <select
-                    className="field-value material-select"
-                    aria-label="Flowing fluid"
-                    value={selected.fluid ?? "Fresh water"}
-                    onChange={(e) => setFluid(selected.id, e.target.value)}
-                  >
-                    <option>Fresh water</option>
-                    <option>Hard water</option>
-                    <option>Salt water</option>
-                    <option>Waste water</option>
-                  </select>
-                  <label className="field-label">Service age · DAYS</label>
-                  <input
-                    className="field-value number-field"
-                    aria-label="Service age days"
-                    type="number"
-                    min="0"
-                    value={selected.ageDays ?? 0}
-                    onChange={(e) =>
-                      setAgeDays(selected.id, Number(e.target.value))}
-                  />
-                  <label className="field-label">Material</label>
-                  <select
-                    className="field-value material-select"
-                    aria-label="Material"
-                    value={selected.material}
-                    onChange={(e) => setMaterial(selected.id, e.target.value)}
-                  >
-                    <option>PVC</option>
-                    <option>Glass</option>
-                    <option>Brass</option>
-                    <option>Steel</option>
-                    <option>Chrome</option>
-                  </select>
-                  <div className="field-pair">
-                    <div>
-                      <label className="field-label">Diameter</label>
-                      <div className="field-value">
-                        {selected.diameter * 1000} <small>MM</small>
-                      </div>
-                    </div>
-                    <div>
-                      <label className="field-label">Pressure rating</label>
-                      <div className="field-value">
-                        {selected.maxPressure} <small>PSI</small>
-                      </div>
-                    </div>
-                  </div>
-                  <label className="field-label space-top">
-                    Position · METRES
-                  </label>
-                  <div className="xyz-controls">
-                    {(["X", "Y", "Z"] as const).map((axis, i) => (
-                      <label key={axis}>
-                        <span className={`axis axis-${axis.toLowerCase()}`}>
-                          {axis}
-                        </span>
-                        <input
-                          aria-label={`Position ${axis}`}
-                          type="number"
-                          step="0.5"
-                          value={selected.position[i]}
-                          onChange={(e) => {
-                            const p: [number, number, number] = [
-                              ...selected.position,
-                            ];
-                            p[i] = Number(e.target.value);
-                            move(selected.id, p);
-                          }}
-                        />
-                      </label>
-                    ))}
-                  </div>
-                  <label className="field-label space-top">
-                    Rotation · DEGREES
-                  </label>
-                  <div className="xyz-controls rotation-controls">
-                    {(["X", "Y", "Z"] as const).map((axis, i) => (
-                      <label key={axis}>
-                        <span className={`axis axis-${axis.toLowerCase()}`}>
-                          {axis}
-                        </span>
-                        <input
-                          aria-label={`Rotation ${axis}`}
-                          type="number"
-                          step="15"
-                          value={Math.round(
-                            (selected.rotation3?.[i] ??
-                              (i === 1 ? selected.rotation : 0)) *
-                              180 / Math.PI,
-                          )}
-                          onChange={(e) => {
-                            const r: [number, number, number] =
-                              selected.rotation3
-                                ? [...selected.rotation3]
-                                : [0, selected.rotation, 0];
-                            r[i] = Number(e.target.value) * Math.PI / 180;
-                            setRotation3(selected.id, r);
-                          }}
-                        />
-                      </label>
-                    ))}
-                  </div>
-                  <button
-                    className={`connect-button ${
-                      connectionMode ? "connecting" : ""
-                    }`}
-                    onClick={() => setConnectionMode(!connectionMode)}
-                  >
-                    {connectionMode
-                      ? "Click another part to connect · drag pipe to disconnect"
-                      : "Connect selected part · double-click a pipe to disconnect"}
-                  </button>
-                </div>
-                <div className="property-section ports-section">
-                  <div className="section-label">
-                    CONNECTION PORTS <span>{selected.ports.length} PORTS</span>
-                  </div>
-                  {selected.ports.map((p) => (
-                    <div className="port-row" key={p.id}>
-                      <span className="port-light" />
-                      <b>{p.id}</b>
-                      <span>{p.direction}</span>
-                      <small>DN {Math.round(p.diameter * 100)}</small>
-                    </div>
+                <div className="tabs" role="tablist">
+                  {([
+                    ["configure", Palette, "Configure"],
+                    ["status", Activity, "Status"],
+                    ["transform", Ruler, "Transform"],
+                  ] as const).map(([id, Icon, label]) => (
+                    <button
+                      key={id}
+                      role="tab"
+                      aria-selected={inspectorTab === id}
+                      className={inspectorTab === id ? "active" : ""}
+                      onClick={() => setInspectorTab(id)}
+                    >
+                      <Icon size={13} /> {label}
+                    </button>
                   ))}
                 </div>
-                {(selected.type === "valve" || selected.type === "tap") && (
-                  <button
-                    className={`valve-button ${selected.open ? "" : "closed"}`}
-                    onClick={() => toggleValve(selected.id)}
-                  >
-                    <Zap size={14} />
-                    {selected.type === "tap"
-                      ? (selected.open
-                        ? "Outlet open · flowing"
-                        : "Outlet closed")
-                      : (selected.open ? "Valve open · 100%" : "Valve closed")}
-                  </button>
+
+                {inspectorTab === "configure" && (
+                  <div className="tab-panel">
+                    <section className="field">
+                      <label className="field-label">Material</label>
+                      <div
+                        className="material-swatches"
+                        role="radiogroup"
+                        aria-label="Material"
+                      >
+                        {MATERIALS.map((m) => (
+                          <button
+                            key={m.name}
+                            role="radio"
+                            aria-checked={selected.material === m.name}
+                            className={selected.material === m.name
+                              ? "active"
+                              : ""}
+                            title={`${m.name} · ${m.basePressure} PSI at DN25`}
+                            onClick={() => setMaterial(selected.id, m.name)}
+                          >
+                            <i
+                              style={{
+                                background:
+                                  `radial-gradient(circle at 35% 30%, #fff ${
+                                    m.roughness < .2 ? "0%" : "-40%"
+                                  }, ${m.color} 55%, #0006 130%)`,
+                                opacity: m.opacity < 1 ? .65 : 1,
+                              }}
+                            />
+                            <span>{m.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                    {hasVariants(selected) && (
+                      <section className="field">
+                        <label className="field-label">Size</label>
+                        <div className="size-chips" role="radiogroup" aria-label="Size variant">
+                          {VARIANTS.map((v) => (
+                            <button
+                              key={v.key}
+                              role="radio"
+                              aria-checked={variantFor(selected.diameter).key === v.key}
+                              className={variantFor(selected.diameter).key === v.key
+                                ? "active"
+                                : ""}
+                              title={v.label}
+                              onClick={() => setVariant(selected.id, v.key)}
+                            >
+                              <b>{v.key}</b>
+                              <small>{v.label.split("·")[1]?.trim()}</small>
+                            </button>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+                    <div className="readouts">
+                      <div>
+                        <span>Bore</span>
+                        <b>
+                          {Math.round(normalizedDiameter(selected.diameter) * 1000)}
+                          <small> mm</small>
+                        </b>
+                      </div>
+                      <div>
+                        <span>Rated pressure</span>
+                        <b>
+                          {selected.maxPressure}
+                          <small> PSI</small>
+                        </b>
+                      </div>
+                    </div>
+                    {(selected.type === "valve" || selected.type === "tap") && (
+                      <button
+                        className={`btn toggle ${selected.open ? "on" : "off"}`}
+                        onClick={() => toggleValve(selected.id)}
+                      >
+                        <Zap size={14} />
+                        {selected.type === "tap"
+                          ? (selected.open ? "Outlet open · flowing" : "Outlet closed")
+                          : (selected.open ? "Valve open" : "Valve closed")}
+                      </button>
+                    )}
+                    <div className="field-pair">
+                      <section className="field">
+                        <label className="field-label" htmlFor="fluid">
+                          Fluid
+                        </label>
+                        <select
+                          id="fluid"
+                          className="input"
+                          value={selected.fluid ?? "Fresh water"}
+                          onChange={(e) => setFluid(selected.id, e.target.value)}
+                        >
+                          <option>Fresh water</option>
+                          <option>Hard water</option>
+                          <option>Salt water</option>
+                          <option>Waste water</option>
+                        </select>
+                      </section>
+                      <section className="field">
+                        <label className="field-label" htmlFor="age">
+                          Service age · days
+                        </label>
+                        <input
+                          id="age"
+                          className="input"
+                          type="number"
+                          min="0"
+                          value={selected.ageDays ?? 0}
+                          onChange={(e) =>
+                            setAgeDays(selected.id, Number(e.target.value))}
+                        />
+                      </section>
+                    </div>
+                  </div>
                 )}
-                <div className="property-footer">
-                  <button
-                    className="delete-button"
-                    onClick={() => remove(selected.id)}
-                  >
-                    <Trash2 size={14} /> Delete component
-                  </button>
-                </div>
+
+                {inspectorTab === "status" && (
+                  <div className="tab-panel">
+                    <div className="metrics">
+                      <div>
+                        <span>Pressure</span>
+                        <b>
+                          {selected.pressure.toFixed(1)}
+                          <small> PSI</small>
+                        </b>
+                      </div>
+                      <div>
+                        <span>Flow</span>
+                        <b>
+                          {selected.flow.toFixed(1)}
+                          <small> L/min</small>
+                        </b>
+                      </div>
+                      <div>
+                        <span>Health</span>
+                        <b>
+                          {Math.round(selected.health ?? 100)}
+                          <small> %</small>
+                        </b>
+                      </div>
+                      <div>
+                        <span>Service life</span>
+                        <b>
+                          {selected.lifeDays === undefined
+                            ? "—"
+                            : selected.lifeDays}
+                          <small> days</small>
+                        </b>
+                      </div>
+                    </div>
+                    {!running && (
+                      <p className="hint">
+                        Run the simulation to update live values.
+                      </p>
+                    )}
+                    <label className="field-label">
+                      Ports · {selected.ports.length}
+                    </label>
+                    <ul className="port-list">
+                      {selected.ports.map((p) => {
+                        const linked = connections.some((edge) =>
+                          (edge.fromComponent === selected.id &&
+                            edge.fromPort === p.id) ||
+                          (edge.toComponent === selected.id &&
+                            edge.toPort === p.id)
+                        );
+                        return (
+                          <li key={p.id}>
+                            <i className={linked ? "linked" : ""} />
+                            <b>{p.id}</b>
+                            <span>{linked ? "connected" : "open"}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
+
+                {inspectorTab === "transform" && (
+                  <div className="tab-panel">
+                    <label className="field-label">Position · m</label>
+                    <div className="xyz-controls">
+                      {(["X", "Y", "Z"] as const).map((axis, i) => (
+                        <label key={axis}>
+                          <span className={`axis axis-${axis.toLowerCase()}`}>
+                            {axis}
+                          </span>
+                          <input
+                            aria-label={`Position ${axis}`}
+                            type="number"
+                            step="0.5"
+                            value={Number(selected.position[i].toFixed(2))}
+                            onChange={(e) => {
+                              const p: [number, number, number] = [
+                                ...selected.position,
+                              ];
+                              p[i] = Number(e.target.value);
+                              move(selected.id, p);
+                            }}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    <label className="field-label">Rotation · °</label>
+                    <div className="xyz-controls">
+                      {(["X", "Y", "Z"] as const).map((axis, i) => (
+                        <label key={axis}>
+                          <span className={`axis axis-${axis.toLowerCase()}`}>
+                            {axis}
+                          </span>
+                          <input
+                            aria-label={`Rotation ${axis}`}
+                            type="number"
+                            step="15"
+                            value={Math.round(
+                              (selected.rotation3?.[i] ??
+                                (i === 1 ? selected.rotation : 0)) *
+                                180 / Math.PI,
+                            )}
+                            onChange={(e) => {
+                              const r: [number, number, number] =
+                                selected.rotation3
+                                  ? [...selected.rotation3]
+                                  : [0, selected.rotation, 0];
+                              r[i] = Number(e.target.value) * Math.PI / 180;
+                              setRotation3(selected.id, r);
+                            }}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    <button
+                      className={`btn ${connectionMode ? "active" : ""}`}
+                      onClick={() => setConnectionMode(!connectionMode)}
+                    >
+                      <Link2 size={14} />
+                      {connectionMode
+                        ? "Click another part to connect"
+                        : "Connect to another part"}
+                    </button>
+                    <button
+                      className="btn danger"
+                      onClick={() => remove(selected.id)}
+                    >
+                      <Trash2 size={14} /> Delete part
+                    </button>
+                  </div>
+                )}
               </>
             )
             : (
               <div className="empty-inspector">
                 <div className="empty-icon">
-                  <Move3D size={20} />
+                  <MousePointer2 size={20} />
                 </div>
-                <strong>Select a component</strong>
+                <strong>Select a part to configure it</strong>
                 <p>
-                  Select a part, drag it to move, or use X/Y/Z controls to
-                  position it.
+                  Click any part in the scene to change its material, size and
+                  position — or pick a part from the library below to add one.
                 </p>
               </div>
             )}
         </aside>
       </div>
+
       <section className="inventory-dock">
         <div className="dock-heading">
-          <div><span className="eyebrow">COMPONENT LIBRARY</span><strong>Inventory <small>{catalog.filter((item) => item.type !== "custom").length + customAssets.length}</small></strong></div>
-          <label className="dock-search"><input aria-label="Search inventory" placeholder="Filter slots" value={filter} onChange={(e) => setFilter(e.target.value)} /></label>
-          <button className="create-object-button" onClick={() => { setCustomName(""); setCustomDescription(""); setCustomAgeDays(0); setCustomFile(null); setCustomOpen(true); }}><Plus size={14} /> New object</button>
+          <span className="eyebrow">Library</span>
+          <strong>
+            Parts{" "}
+            <small>
+              {catalog.filter((item) => item.type !== "custom").length +
+                customAssets.length}
+            </small>
+          </strong>
+          <input
+            className="input dock-search"
+            aria-label="Search parts"
+            placeholder="Filter parts"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
+          <button
+            className="btn primary"
+            onClick={() => {
+              setCustomName("");
+              setCustomDescription("");
+              setCustomAgeDays(0);
+              setCustomFile(null);
+              setCustomOpen(true);
+            }}
+          >
+            <Plus size={14} /> New object
+          </button>
         </div>
         <div className="inventory-slots">
-          {groups.map((c, i) => <button key={c.type} className={`hotbar-slot ${placing === c.type ? "active" : ""}`} onClick={() => setPlacing(c.type)} title={`${c.name} — ${String(c.properties.description ?? "")}`}><b>{i + 1}</b><span className={`slot-model ${c.type}`}>{icons[c.type]}</span><small>{c.name}</small></button>)}
-          {customAssets.filter((asset) => asset.name.toLowerCase().includes(filter.toLowerCase())).map((asset, i) => <button key={asset.id} className={`hotbar-slot custom-slot ${placing === "custom" && activeCustom?.id === asset.id ? "active" : ""}`} onClick={() => selectCustomAsset(asset)} title={`${asset.name} — ${asset.description}`}><b>{groups.length + i + 1}</b><span className="slot-model"><Box size={19} /></span><small>{asset.name}</small></button>)}
-          <span className="dock-hint">Select a slot, then click the scene to place</span>
+          {groups.map((c, i) => (
+            <button
+              key={c.type}
+              className={`hotbar-slot ${placing === c.type ? "active" : ""}`}
+              onClick={() => setPlacing(c.type)}
+              title={`${c.name} — ${String(c.properties.description ?? "")}`}
+            >
+              <b>{i + 1}</b>
+              <span className={`slot-model ${c.type}`}>{icons[c.type]}</span>
+              <small>{c.name}</small>
+            </button>
+          ))}
+          {customAssets.filter((asset) =>
+            asset.name.toLowerCase().includes(filter.toLowerCase())
+          ).map((asset, i) => (
+            <button
+              key={asset.id}
+              className={`hotbar-slot ${
+                placing === "custom" && activeCustom?.id === asset.id
+                  ? "active"
+                  : ""
+              }`}
+              onClick={() => selectCustomAsset(asset)}
+              title={`${asset.name} — ${asset.description}`}
+            >
+              <b>{groups.length + i + 1}</b>
+              <span className="slot-model">
+                <Box size={19} />
+              </span>
+              <small>{asset.name}</small>
+            </button>
+          ))}
+          <span className="dock-hint">
+            Pick a part, point at an open pipe end and click — it snaps on.
+          </span>
         </div>
       </section>
-      <section className="control-bar">
-        <div className="mode-tabs">
-          <button
-            className={tab === "build" ? "active" : ""}
-            onClick={() => setTab("build")}
-          >
-            <Grid2X2 size={15} /> BUILD
-          </button>
-          <button
-            className={tab === "simulate" ? "active" : ""}
-            onClick={() => setTab("simulate")}
-          >
-            <Activity size={15} /> SIMULATE
-          </button>
-          <button
-            className={tab === "diagnose" ? "active" : ""}
-            onClick={() => setTab("diagnose")}
-          >
-            <AlertTriangle size={15} />{" "}
-            DIAGNOSE{diagnostic.rootCause && <i className="tab-alert" />}
-          </button>
-          <button
-            className={tab === "repair" ? "active" : ""}
-            onClick={() => setTab("repair")}
-          >
-            <Wrench size={15} /> REPAIR
-          </button>
-        </div>
-        <div className="pressure-control">
-          <Gauge size={16} />
-          <span>SOURCE PRESSURE</span>
-          <button
-            className="stepper"
-            onClick={() => setPressure(Math.max(0, pressure - 5))}
-          >
-            −
-          </button>
-          <input
-            aria-label="Source pressure PSI"
-            type="number"
-            min="0"
-            max="200"
-            value={pressure}
-            onChange={(e) => setPressure(Number(e.target.value))}
-          />
-          <b>PSI</b>
-          <button
-            className="stepper"
-            onClick={() => setPressure(Math.min(200, pressure + 5))}
-          >
-            +
-          </button>
-          <input
-            className="pressure-slider"
-            type="range"
-            min="0"
-            max="200"
-            step="5"
-            value={pressure}
-            onChange={(e) => setPressure(Number(e.target.value))}
-          />
-        </div>
-        <div className="run-actions">
-          <button
-            className="reset-button"
-            title="Restore the original starter components"
-            onClick={reset}
-          >
-            RESET INITIAL
-          </button>
-          <button className="run-button" onClick={launchSimulation}>
-            {running
-              ? <Pause size={14} fill="currentColor" />
-              : <Play size={14} fill="currentColor" />}{" "}
-            {running ? "STOP SIMULATION" : "START SIMULATION"}
-          </button>
-        </div>
-      </section>
+
       {tab !== "build" && (
         <section className="bottom-drawer">
           <div className="drawer-head">
             <div>
               <span className="eyebrow">
                 {tab === "diagnose"
-                  ? "SYSTEM ANALYSIS"
+                  ? "System analysis"
                   : tab === "repair"
-                  ? "REPAIR WORKFLOW"
-                  : "SIMULATION CONTROLS"}
+                  ? "Repair workflow"
+                  : "Simulation"}
               </span>
               <h2>
                 {tab === "diagnose"
@@ -682,8 +959,12 @@ export default function App() {
                   : "Pressure simulation"}
               </h2>
             </div>
-            <button className="subtle-icon" onClick={() => setTab("build")}>
-              ×
+            <button
+              className="icon-button"
+              aria-label="Close"
+              onClick={() => setTab("build")}
+            >
+              <X size={16} />
             </button>
           </div>
           {tab === "diagnose"
@@ -701,14 +982,14 @@ export default function App() {
                 <div className="diagnostic-copy">
                   <strong>
                     {diagnostic.rootCause
-                      ? "ROOT CAUSE · " + diagnostic.rootCause.name
-                      : "SYSTEM STABLE"}
+                      ? "Root cause · " + diagnostic.rootCause.name
+                      : "System stable"}
                   </strong>
                   <p>{diagnostic.message}</p>
                   <small>{diagnostic.recommendation}</small>
                 </div>
                 {diagnostic.rootCause && (
-                  <button className="repair-cta" onClick={repair}>
+                  <button className="btn warn" onClick={repair}>
                     <Wrench size={14} /> Replace component
                   </button>
                 )}
@@ -716,27 +997,28 @@ export default function App() {
             )
             : tab === "repair"
             ? (
-              <div className="repair-message">
-                <Wrench size={17} />
+              <div className="drawer-message">
+                <Wrench size={16} />
                 <span>
                   {placing
-                    ? `Replacement selected: ${
-                      catalog.find((c) => c.type === placing)?.name
-                    }. Click the grid to place and reconnect it.`
+                    ? `Replacement selected: ${placingName}. Point at the open pipe end and click to place it.`
                     : "Select a failed component in diagnostics to start a repair."}
                 </span>
               </div>
             )
             : (
-              <div className="sim-message">
-                <span className="live-dot" /> Deterministic network simulation ·
-                {" "}
-                {components.length} domain components ·{" "}
-                {useStore.getState().connections.length} connections
+              <div className="drawer-message">
+                <Activity size={16} />
+                <span>
+                  Deterministic network simulation · {components.length}{" "}
+                  parts · {connections.length} connections. Set the source
+                  pressure on the left and press Run.
+                </span>
               </div>
             )}
         </section>
       )}
+
       {customOpen && (
         <div className="custom-modal">
           <form
@@ -748,44 +1030,56 @@ export default function App() {
                 return;
               }
               try {
-                const model = customFile ? await readModel(customFile) : undefined;
+                const model = customFile
+                  ? await readModel(customFile)
+                  : undefined;
                 const asset = {
-                name: customName.trim(),
-                material: customMaterial,
-                maxPressure: customPressure,
-                ageDays: customAgeDays,
-                description: customDescription.trim() || "User-defined inline object",
-                ...(customFile && model ? { fileName: model.fileName, format: model.format as "glb" | "obj" | "fbx", dataUrl: model.dataUrl } : {}),
-              };
+                  name: customName.trim(),
+                  material: customMaterial,
+                  maxPressure: customPressure,
+                  ageDays: customAgeDays,
+                  description: customDescription.trim() ||
+                    "User-defined inline object",
+                  ...(customFile && model
+                    ? {
+                      fileName: model.fileName,
+                      format: model.format as "glb" | "obj" | "fbx",
+                      dataUrl: model.dataUrl,
+                    }
+                    : {}),
+                };
                 await addCustomAsset(asset);
                 const savedAssets = useStore.getState().customAssets;
                 const created = savedAssets[savedAssets.length - 1];
                 if (created) selectCustomAsset(created);
                 setCustomOpen(false);
-                setNotice(
-                  "Object saved to your inventory — click the scene to place it",
-                );
-                setTimeout(() => setNotice(""), 2600);
+                flash("Object saved — click the scene to place it", 2600);
               } catch (error) {
-                setNotice(error instanceof Error
-                  ? error.message
-                  : "Could not save this object in the browser asset library.");
+                setNotice(
+                  error instanceof Error
+                    ? error.message
+                    : "Could not save this object in the browser asset library.",
+                );
               }
             }}
           >
             <div>
-              <span className="eyebrow">CUSTOM OBJECT</span>
-                  <h2>Create a placeable object</h2>
+              <span className="eyebrow">Custom object</span>
+              <h2>Create a placeable object</h2>
             </div>
             <label>
-              Name<input
+              Name
+              <input
+                className="input"
                 value={customName}
                 onChange={(e) => setCustomName(e.target.value)}
                 autoFocus
               />
             </label>
             <label>
-              Description<textarea
+              Description
+              <textarea
+                className="input"
                 value={customDescription}
                 onChange={(e) => setCustomDescription(e.target.value)}
                 placeholder="What does this part do?"
@@ -793,47 +1087,60 @@ export default function App() {
               />
             </label>
             <label>
-              3D model (optional)<input
+              3D model (optional)
+              <input
                 type="file"
                 accept=".glb,.obj,.fbx,model/gltf-binary,application/octet-stream,text/plain"
-                onChange={(e) => setCustomFile(e.currentTarget.files?.[0] ?? null)}
+                onChange={(e) =>
+                  setCustomFile(e.currentTarget.files?.[0] ?? null)}
               />
-              <small className="model-file-hint">GLB, OBJ, or FBX. Leave empty to use a simple placeholder shape.</small>
+              <small className="hint">
+                GLB, OBJ or FBX. Leave empty to use a simple placeholder shape.
+              </small>
             </label>
-            <div className="custom-form-pair">
-            <label>
-              Service age · DAYS<input
-                type="number"
-                min="0"
-                value={customAgeDays}
-                onChange={(e) => setCustomAgeDays(Number(e.target.value))}
-              />
-            </label>
-            <label>
-              Pressure rating · PSI<input
-                type="number"
-                min="1"
-                value={customPressure}
-                onChange={(e) => setCustomPressure(Number(e.target.value))}
-              />
-            </label>
+            <div className="field-pair">
+              <label>
+                Service age · days
+                <input
+                  className="input"
+                  type="number"
+                  min="0"
+                  value={customAgeDays}
+                  onChange={(e) => setCustomAgeDays(Number(e.target.value))}
+                />
+              </label>
+              <label>
+                Pressure rating · PSI
+                <input
+                  className="input"
+                  type="number"
+                  min="1"
+                  value={customPressure}
+                  onChange={(e) => setCustomPressure(Number(e.target.value))}
+                />
+              </label>
             </div>
             <label>
-              Material<select
+              Material
+              <select
+                className="input"
                 value={customMaterial}
                 onChange={(e) => setCustomMaterial(e.target.value)}
               >
-                <option>Steel</option>
-                <option>PVC</option>
-                <option>Brass</option>
+                {MATERIALS.map((m) => <option key={m.name}>{m.name}</option>)}
               </select>
             </label>
-            <div className="health-preview"><Activity size={14} /> Initial health <b>100%</b><span>Updates as the system simulates wear.</span></div>
             <div className="modal-actions">
-              <button type="button" onClick={() => setCustomOpen(false)}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setCustomOpen(false)}
+              >
                 Cancel
               </button>
-              <button type="submit">Save object</button>
+              <button type="submit" className="btn primary">
+                Save object
+              </button>
             </div>
           </form>
         </div>

@@ -3,3 +3,6 @@ dist
 *.tsbuildinfo
 __pycache__/
 *.py[cod]
+/Presentation
+RESEARCH_PLAN.md
+/images
