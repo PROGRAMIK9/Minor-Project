@@ -30,6 +30,8 @@ import {
 } from "../domain/materials";
 
 export type Quality = "auto" | "high" | "low";
+export type { ViewMode } from "../scene/look";
+import type { ViewMode } from "../scene/look";
 export type PerfStats = { fps: number; calls: number; triangles: number; dpr: number };
 const id = () => crypto.randomUUID();
 const initial: ComponentEntity[] = [
@@ -255,6 +257,12 @@ type Store = {
   resolvedQuality: "high" | "low";
   setQuality: (q: Quality) => void;
   setResolvedQuality: (q: "high" | "low") => void;
+  /** What the scene shows: material finishes, the water, or a solved quantity. */
+  view: ViewMode;
+  setView: (view: ViewMode) => void;
+  /** The part under the pointer, for the results tooltip. */
+  hovered: string | null;
+  setHovered: (id: string | null) => void;
   perf: PerfStats;
   setPerf: (p: PerfStats) => void;
   setFluid: (id: string, fluid: string) => void;
@@ -340,6 +348,8 @@ export const useStore = create<Store>((set, get) => ({
   explode: 0,
   quality: (localStorage.getItem("pipelab.quality") as Quality | null) ?? "auto",
   resolvedQuality: "high",
+  view: (localStorage.getItem("pipelab.view") as ViewMode | null) ?? "material",
+  hovered: null,
   perf: { fps: 0, calls: 0, triangles: 0, dpr: 1 },
   customAssets: [],
   activeCustom: null,
@@ -735,6 +745,13 @@ export const useStore = create<Store>((set, get) => ({
     set({ quality });
   },
   setResolvedQuality: (resolvedQuality) => set({ resolvedQuality }),
+  setView: (view) => {
+    localStorage.setItem("pipelab.view", view);
+    set({ view });
+  },
+  setHovered: (hovered) => {
+    if (get().hovered !== hovered) set({ hovered });
+  },
   setPerf: (perf) => set({ perf }),
   setFluid: (componentId, fluid) => {
     const component = get().components.find((c) => c.id === componentId);

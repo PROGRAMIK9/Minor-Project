@@ -1,3 +1,4 @@
+import { ResultsLegend, ViewSwitch } from "./ResultsView";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -445,6 +446,7 @@ export default function App() {
               )}
             </ToolGroup>
             <ToolGroup label="View">
+              <ViewSwitch />
               <button
                 className={`btn ghost ${exploded ? "active" : ""}`}
                 title="Exploded view: pull the assembly apart"
@@ -570,6 +572,7 @@ export default function App() {
               </div>
             )}
             {apiError && <div className="api-error">{apiError}</div>}
+            <ResultsLegend />
             <ConflictTag />
           </div>
 

@@ -1226,3 +1226,70 @@ textarea.input { height: auto; padding: var(--sp-2); resize: vertical; }
 .conflict-actions button:focus-visible { outline: 3px solid var(--aisle); outline-offset: 2px; }
 @keyframes conflict-in { from { transform: translate(-50%, 8px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .conflict-tag { animation: none; } }
+
+/* ---------- Results view: switch, legend, hover tag ---------- */
+.view-switch select {
+  height: 30px;
+  padding: 0 28px 0 10px;
+  border: 1px solid var(--ink);
+  border-radius: var(--r-sm);
+  background: var(--shelf) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%230e1012'/%3E%3C/svg%3E") no-repeat right 10px center;
+  appearance: none;
+  color: var(--ink);
+  font: 600 var(--fs-xs) var(--font-mono);
+  letter-spacing: .02em;
+  cursor: pointer;
+}
+.view-switch select:focus-visible { outline: 2px solid var(--aisle); outline-offset: 2px; }
+
+/* Styled as the shelf's yellow price tag: the reading you came for. */
+.results-legend {
+  position: absolute;
+  z-index: 1;
+  top: var(--sp-4);
+  right: var(--sp-3);
+  width: 212px;
+  padding: 10px 12px 9px;
+  border: 1px solid var(--ink);
+  border-radius: var(--r-sm);
+  background: var(--shelf);
+  box-shadow: 3px 3px 0 var(--ink);
+  font-size: var(--fs-xs);
+  pointer-events: none;
+}
+.results-legend strong {
+  display: block;
+  margin: -10px -12px 8px;
+  padding: 5px 12px;
+  background: var(--tag);
+  border-bottom: 1px solid var(--ink);
+  font: 700 var(--fs-xs) var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+.results-legend strong small { font-weight: 500; text-transform: none; }
+.results-legend ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.results-legend li { display: flex; align-items: center; gap: 8px; }
+.results-legend li i { width: 26px; height: 11px; border: 1px solid rgba(14, 16, 18, .35); }
+.results-legend p { margin: 0 0 6px; color: var(--ink-2); line-height: 1.4; }
+.results-legend .solver { margin: 8px 0 0; padding-top: 6px; border-top: 1px dashed var(--rule-strong); color: var(--muted); font-size: var(--fs-2xs); }
+.results-legend .mono, .hover-tag em { font-family: var(--font-mono); }
+
+.hover-tag {
+  display: grid;
+  gap: 2px;
+  min-width: 180px;
+  padding: 7px 9px;
+  border: 1px solid var(--ink);
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, .96);
+  font-size: var(--fs-2xs);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.hover-tag b { color: var(--ink); font-size: var(--fs-xs); margin-bottom: 2px; }
+.hover-tag span { display: flex; justify-content: space-between; gap: 12px; }
+.hover-tag em { font-style: normal; color: var(--ink); }
+.hover-tag span.on em { background: var(--tag); padding: 0 3px; }
+.hover-tag .reason { white-space: normal; max-width: 220px; margin-top: 3px; padding-left: 6px; border-left: 3px solid var(--warn); color: var(--warn); }
+.hover-tag .reason.failed { border-color: var(--sale); color: var(--sale); }
