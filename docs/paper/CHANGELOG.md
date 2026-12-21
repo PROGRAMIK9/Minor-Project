@@ -3,6 +3,10 @@
 Versions: 0.x = drafts · 1.0.0 = first submission · next major = post-review revision / camera-ready.
 Each version's sources (and PDF, when one was exported) are frozen in `releases/vX.Y.Z/`.
 
+## v0.4.1 · 2026-12-21 · draft
+
+- Add Saravanan C as co-author
+
 ## v0.4.0 · 2026-12-21 · draft
 
 - Fig. 1 redrawn as a full-width three-tier lane diagram with a legend
