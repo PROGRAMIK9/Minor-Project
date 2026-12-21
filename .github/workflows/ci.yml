@@ -40,16 +40,25 @@ jobs:
       - name: Simulator smoke benchmark (E1, E2)
         run: python simulation/bench_simulator.py backend "$RUNNER_TEMP/sim"
 
-  paper:
+  papers:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { doc: paper, main: Minor_Project }
+          - { doc: journal, main: SpatialTwin-IoT_journal }
     steps:
       - uses: actions/checkout@v4
-      - name: Compile the conference paper
+      - name: Numbers match simulation/results
+        run: |
+          python simulation/to_pgfplots.py simulation/results docs/${{ matrix.doc }}/${{ matrix.main }}.tex
+          git diff --exit-code docs/${{ matrix.doc }}
+      - name: Compile
         uses: xu-cheng/latex-action@v3
         with:
-          root_file: Minor_Project.tex
-          working_directory: docs/paper
+          root_file: ${{ matrix.main }}.tex
+          working_directory: docs/${{ matrix.doc }}
       - uses: actions/upload-artifact@v4
         with:
-          name: paper-pdf
-          path: docs/paper/Minor_Project.pdf
+          name: ${{ matrix.doc }}-pdf
+          path: docs/${{ matrix.doc }}/${{ matrix.main }}.pdf

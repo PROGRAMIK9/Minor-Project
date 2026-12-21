@@ -6,9 +6,18 @@ document**: a folder under `docs/` with its own version history.
 | Folder | Document |
 | --- | --- |
 | `paper/` | *SpatialTwin-IoT*, the IEEE conference paper (`Minor_Project.tex`) |
+| `journal/` | Extended journal article for IEEE Access (`SpatialTwin-IoT_journal.tex`). [`EXTENSION.md`](journal/EXTENSION.md) tracks what's new and the submission checklist |
 
 Run `python scripts/docver.py status` to see every tracked document, its
 current version, its status and whether that version has a tag.
+
+### Placeholders
+
+Write a result you don't have yet as `\tbd{E8}{what goes here}` (inline) or
+`\pending{E8}{what goes here}` (a boxed paragraph). Both print in red in a draft.
+For any other status they stop the build, and `docver.py release` refuses
+the release, so a submitted PDF can't contain one. `docver.py status` shows
+how many remain.
 
 ## Versioning
 

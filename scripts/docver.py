@@ -130,6 +130,20 @@ def add_changelog(folder: Path, version: str, status: str, message: str) -> None
     log.write_text(text, encoding='utf-8')
 
 
+PENDING = re.compile(r'\\(?:tbd|pending)\{([^}]*)\}')
+
+
+def pending_items(folder: Path, meta: dict) -> list[str]:
+    """IDs of \\tbd{ID}{...} and \\pending{ID}{...} placeholders left in the main file."""
+    main = folder / meta['main']
+    if main.suffix != '.tex' or not main.exists():
+        return []
+    lines = main.read_text(encoding='utf-8').splitlines()
+    return [m.group(1) for line in lines
+            if not line.lstrip().startswith(('%', '\\newcommand', '\\DeclareRobustCommand'))
+            for m in PENDING.finditer(line)]
+
+
 def cmd_status(_: argparse.Namespace) -> None:
     folders = documents()
     if not folders:
@@ -137,11 +151,12 @@ def cmd_status(_: argparse.Namespace) -> None:
         return
     tags = set(git('tag', '--list', check=False).splitlines())
     width = max(len('document'), *(len(name) for name in folders)) + 1
-    print(f"{'document':<{width}} {'version':<9} {'status':<13} {'tagged':<7} title")
+    print(f"{'document':<{width}} {'version':<9} {'status':<13} {'tagged':<7} {'pending':<8} title")
     for name, folder in folders.items():
         _, meta, version = load(name)
         tagged = 'yes' if f'{name}/v{version}' in tags else 'no'
-        print(f"{name:<{width}} {version:<9} {current_status(folder):<13} {tagged:<7} {meta['title']}")
+        pending = len(pending_items(folder, meta))
+        print(f"{name:<{width}} {version:<9} {current_status(folder):<13} {tagged:<7} {pending:<8} {meta['title']}")
 
 
 def cmd_new(args: argparse.Namespace) -> None:
@@ -172,6 +187,9 @@ def cmd_release(args: argparse.Namespace) -> None:
     status = args.status or current_status(folder)
     if status not in STATUSES:
         die(f"status must be one of: {', '.join(STATUSES)}")
+    left = pending_items(folder, meta)
+    if left and status != 'draft':
+        die(f"{len(left)} placeholder(s) left, so v{version} cannot be '{status}': {', '.join(sorted(set(left)))}")
     tag = f'{args.doc}/v{version}'
     if not args.no_git:
         if tag in git('tag', '--list', tag).splitlines():
