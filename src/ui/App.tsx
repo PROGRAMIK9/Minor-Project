@@ -4,10 +4,10 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
+  BookOpen,
   Box,
   ChevronDown,
   CircleHelp,
-  Droplets,
   Expand,
   Gauge,
   Grid2X2,
@@ -24,6 +24,7 @@ import {
   RotateCw,
   Ruler,
   Scan,
+  ShoppingCart,
   Shrink,
   SlidersHorizontal,
   Trash2,
@@ -44,6 +45,16 @@ import { useStore } from "../state/stores";
 import type { Quality } from "../state/stores";
 import type { ComponentType } from "../domain/types";
 import { listStoredAssets } from "../services/assetStorage";
+import { startPresenceLoop, usePresence } from "../services/presence";
+import {
+  Barcode,
+  Directory,
+  Gate,
+  PresenceStack,
+  Receipt,
+  skuFor,
+  Ticker,
+} from "./Supermarket";
 
 const icons: Record<ComponentType, string> = {
   pipe: "━",
@@ -137,6 +148,10 @@ export default function App() {
   const [customPressure, setCustomPressure] = useState(100);
   const [customAgeDays, setCustomAgeDays] = useState(0);
   const [customFile, setCustomFile] = useState<File | null>(null);
+  const visitor = usePresence((s) => s.visitor);
+  const [gateOpen, setGateOpen] = useState(false);
+  const [receiptOpen, setReceiptOpen] = useState(false);
+  const [directoryOpen, setDirectoryOpen] = useState(false);
   const selected = components.find((c) => c.id === selectedId);
   const exploded = explode > 0;
 
@@ -181,6 +196,10 @@ export default function App() {
       useStore.getState().setCustomAssets(assets)
     ).catch(() => {});
   }, [initialize]);
+  useEffect(() => startPresenceLoop(), []);
+  useEffect(() => {
+    usePresence.getState().announce(selectedId);
+  }, [selectedId]);
   useEffect(() => {
     localStorage.setItem("pipelab.stats", statsOpen ? "1" : "0");
   }, [statsOpen]);
@@ -235,22 +254,32 @@ export default function App() {
 
   return (
     <main className="app-shell">
+      <Ticker />
       <header className="topbar">
         <div className="brand">
-          <div className="brand-mark">
-            <Droplets size={18} />
-          </div>
-          <div>
-            <strong>
-              Pipe<span>Lab</span>
-            </strong>
-            <small>Hydraulic systems studio</small>
-          </div>
+          <strong>PipeLab</strong>
+          <small>Supermarket</small>
         </div>
         <button className="project-name" title="Project">
           Untitled system <ChevronDown size={14} />
         </button>
         <div className="top-actions">
+          <PresenceStack onEditSelf={() => setGateOpen(true)} />
+          <button
+            className="btn ghost store-btn"
+            onClick={() => setDirectoryOpen(true)}
+            title="What is built and what is on order"
+          >
+            <BookOpen size={15} /> <span>Directory</span>
+          </button>
+          <button
+            className={`btn cart-btn ${receiptOpen ? "active" : ""}`}
+            onClick={() => setReceiptOpen(!receiptOpen)}
+            aria-expanded={receiptOpen}
+          >
+            <ShoppingCart size={15} /> <span>Cart</span>
+            <b>{components.length}</b>
+          </button>
           <span
             className={`sync-chip ${status.tone}`}
             title={apiError ?? "Project state is saved to the API"}
@@ -289,25 +318,25 @@ export default function App() {
               </div>
             )}
           </div>
-          <span className="avatar">AM</span>
         </div>
       </header>
 
       <div className="workspace">
         <aside className="tool-rail panel">
-          <span className="eyebrow">Workflow</span>
+          <span className="eyebrow">Aisles</span>
           <nav className="mode-tabs">
             {([
               ["build", Grid2X2, "Build"],
               ["simulate", Activity, "Simulate"],
               ["diagnose", AlertTriangle, "Diagnose"],
               ["repair", Wrench, "Repair"],
-            ] as const).map(([id, Icon, label]) => (
+            ] as const).map(([id, Icon, label], aisle) => (
               <button
                 key={id}
                 className={tab === id ? "active" : ""}
                 onClick={() => setTab(id)}
               >
+                <span className="aisle-no" aria-hidden="true">{aisle + 1}</span>
                 <Icon size={16} /> {label}
                 {id === "diagnose" && diagnostic.rootCause && (
                   <i className="tab-alert" />
@@ -317,7 +346,7 @@ export default function App() {
           </nav>
           <div className="card rail-pressure">
             <label>
-              <Gauge size={15} /> Source pressure <b>{pressure} PSI</b>
+              <Gauge size={15} /> Source pressure <b>{pressure}<small> psi</small></b>
             </label>
             <input
               aria-label="Source pressure PSI"
@@ -543,7 +572,11 @@ export default function App() {
           </div>
 
           <footer className="status-strip">
-            <span>{components.length} parts</span>
+            <span className={components.length > 50 ? "over" : ""}>
+              {components.length} parts
+              {components.length > 50 &&
+                " · above ~50 parts the frame rate can drop below 60 FPS"}
+            </span>
             <span>{connections.length} connections</span>
             <span className={running ? "live" : ""}>
               <i className="dot" /> {running ? "Simulating" : "Idle"}
@@ -576,6 +609,17 @@ export default function App() {
                     {selected.status}
                   </span>
                 </div>
+                <div className="product-label">
+                  <div className="product-sku">
+                    <Barcode value={skuFor(selected.type, selected.material, selected.diameter)} />
+                    <span>{skuFor(selected.type, selected.material, selected.diameter)}</span>
+                  </div>
+                  <div className="price-tag">
+                    <small>Rated</small>
+                    <b>{selected.maxPressure}</b>
+                    <small>psi</small>
+                  </div>
+                </div>
                 {selected.customAssetId &&
                   customAssets.find((asset) =>
                     asset.id === selected.customAssetId
@@ -606,6 +650,11 @@ export default function App() {
 
                 {inspectorTab === "configure" && (
                   <div className="tab-panel">
+                    <p className="owner-note">
+                      <span className="owner user">You own</span>
+                      Material, size, fluid and setpoints. Live readings never
+                      overwrite these.
+                    </p>
                     <section className="field">
                       <label className="field-label">Material</label>
                       <div
@@ -724,6 +773,11 @@ export default function App() {
 
                 {inspectorTab === "status" && (
                   <div className="tab-panel">
+                    <p className="owner-note">
+                      <span className="owner sensor">Sensor fields</span>
+                      Simulated for now. An ESP32 flow sensor will own these
+                      once the telemetry tier is built.
+                    </p>
                     <div className="metrics">
                       <div>
                         <span>Pressure</span>
@@ -873,7 +927,7 @@ export default function App() {
 
       <section className="inventory-dock">
         <div className="dock-heading">
-          <span className="eyebrow">Library</span>
+          <span className="eyebrow">Shelf</span>
           <strong>
             Parts{" "}
             <small>
@@ -911,7 +965,17 @@ export default function App() {
             >
               <b>{i + 1}</b>
               <span className={`slot-model ${c.type}`}>{icons[c.type]}</span>
-              <small>{c.name}</small>
+              <span className="shelf-tag">
+                <small>{c.name}</small>
+                <em>
+                  {String(c.properties.maxPressure ?? "")}
+                  <i>psi</i>
+                </em>
+                <Barcode
+                  value={skuFor(c.type, String(c.properties.material ?? ""))}
+                  height={10}
+                />
+              </span>
             </button>
           ))}
           {customAssets.filter((asset) =>
@@ -931,11 +995,18 @@ export default function App() {
               <span className="slot-model">
                 <Box size={19} />
               </span>
-              <small>{asset.name}</small>
+              <span className="shelf-tag">
+                <small>{asset.name}</small>
+                <em>
+                  {asset.maxPressure}
+                  <i>psi</i>
+                </em>
+                <Barcode value={asset.id.slice(0, 8)} height={10} />
+              </span>
             </button>
           ))}
           <span className="dock-hint">
-            Pick a part, point at an open pipe end and click — it snaps on.
+            Pick a part off the shelf, point at an open pipe end and click. It snaps on.
           </span>
         </div>
       </section>
@@ -1146,6 +1217,11 @@ export default function App() {
         </div>
       )}
       {notice && <div className="toast">{notice}</div>}
+      {receiptOpen && <Receipt onClose={() => setReceiptOpen(false)} />}
+      {directoryOpen && <Directory onClose={() => setDirectoryOpen(false)} />}
+      {(!visitor || gateOpen) && (
+        <Gate onClose={visitor ? () => setGateOpen(false) : undefined} />
+      )}
     </main>
   );
 }

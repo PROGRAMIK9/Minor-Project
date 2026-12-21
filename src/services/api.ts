@@ -15,7 +15,7 @@ type ApiConnection = { id: string; from_component: string; from_port: string; to
 type ApiProject = { id: string; name: string; source_pressure: number; components: ApiComponent[]; connections: ApiConnection[] };
 type ApiSimulation = { components: ApiComponent[]; diagnostic: Diagnostic; leaks?: SimulatedLeak[] };
 export type SimulatedLeak = { component_id: string; port_id: string; position: [number, number, number]; pressure: number; kind?: 'leak' | 'outlet' | 'break' };
-type ApiEvent = { type: string; payload?: ApiSimulation };
+export type ApiEvent = { version?: number; type: string; project_id?: string; payload?: ApiSimulation };
 
 const fromApi = (component: ApiComponent): ComponentEntity => ({
   ...component,
@@ -101,12 +101,20 @@ export const projectApi = {
   async deleteConnection(projectId: string, connectionId: string) { return request(`/projects/${projectId}/connections/${connectionId}`, { method: 'DELETE' }); },
   async updateComponent(projectId: string, component: ComponentEntity) { return request(`/projects/${projectId}/components/${component.id}`, { method: 'PUT', body: JSON.stringify(toApi(component)) }); },
   async deleteComponent(projectId: string, componentId: string) { return request(`/projects/${projectId}/components/${componentId}`, { method: 'DELETE' }); },
-  subscribe(projectId: string, onEvent: (event: ApiEvent) => void, onError: () => void) {
+  subscribe(projectId: string, onEvent: (event: ApiEvent) => void, onError: () => void, onOpen?: () => void) {
     socket?.close();
     socket = new WebSocket(`${socketUrl}/ws/projects/${projectId}`);
     socket.onmessage = event => onEvent(JSON.parse(event.data) as ApiEvent);
     socket.onerror = onError;
+    socket.onopen = () => onOpen?.();
     return () => { socket?.close(); socket = null; };
   },
+  /** Send a client event in the v1 envelope; the service relays it to every subscriber. */
+  send(projectId: string, type: string, payload: Record<string, unknown>) {
+    if (socket?.readyState !== WebSocket.OPEN) return false;
+    socket.send(JSON.stringify({ version: 1, type, project_id: projectId, payload }));
+    return true;
+  },
+  fromComponent(component: ApiComponent) { return fromApi(component); },
   fromProject(project: ApiProject) { return { components: project.components.map(fromApi), connections: project.connections.map(fromApiConnection), pressure: project.source_pressure }; },
 };
