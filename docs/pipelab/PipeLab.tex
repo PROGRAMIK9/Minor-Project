@@ -293,6 +293,41 @@ n idle sim simlow
 \newcommand{\fpsIdleTwoHundred}{21}
 \newcommand{\fpsSimTwoHundred}{22}
 \newcommand{\fpsLowTwoHundred}{16}
+\newcommand{\solverPipes}{81}
+\newcommand{\solverWorstPct}{0.23}
+\newcommand{\solverMinRe}{17{,}229}
+\newcommand{\solverMaxRe}{660{,}375}
+\newcommand{\solverSolves}{131}
+\newcommand{\solverResidual}{2\times 10^{-9}}
+\newcommand{\solverSeedFlow}{6.6}
+\newcommand{\solverSeedTap}{37.1}
+\newcommand{\solverSeedValve}{37.1}
+\newcommand{\solverSeedVelocity}{0.20}
+\pgfplotstableread{
+label hpsi epsi hflow eflow
+{Pipe A} 40.0 40.0 40.0 6.6
+{Valve} 38.0 37.1 19.0 6.6
+{Pipe B} 37.0 37.1 37.0 6.6
+{Tap} 35.0 37.1 35.0 6.6
+}\tableSolverSeed
+\newcommand{\solverChainSpread}{100}
+\newcommand{\solverChainTapH}{0}
+\newcommand{\solverChainTapE}{39.2}
+\newcommand{\solverMsHundred}{18}
+\newcommand{\solverMsTwoK}{187}
+\newcommand{\solverMsFive}{7}
+\pgfplotstableread{
+n heuristic epanet
+5 0.066 7.15
+10 0.116 8.30
+25 0.254 9.53
+50 0.512 11.70
+100 1.131 17.93
+250 2.444 28.66
+500 5.532 51.95
+1000 12.021 93.61
+2000 25.020 187.41
+}\tableSolverScaling
 %%% END GENERATED DATA
 
 
@@ -306,7 +341,7 @@ RV College of Engineering\textsuperscript{\textregistered}, Bengaluru, India}}
 \maketitle
 
 \begin{abstract}
-Plumbing assemblies are cheap to instrument, yet the tools that edit, simulate, and monitor them rarely share one authoritative model. We present PipeLab, a browser-based digital twin in which any number of Web3D clients edit one component-and-port graph held by a FastAPI service. Measuring the first version exposed three consistency faults: an edit made from a stale snapshot was lost in all \lostTrials{} trials, no event sent during a disconnection was recovered, and socket churn failed \churnFailPct\% of writes. We therefore add a synchronization protocol with a per-project ordered event log, replay on reconnect, revision preconditions on every write, field ownership between users and sensors, and per-subscriber broadcast queues, and we state the ordering guarantee it gives. \tbd{E5'/E6'}{Re-run result: lost edits, recovered events, failed writes.} We also replace a least-loss heuristic, which does not conserve flow, with an EPANET solver behind the same graph. \tbd{E8}{Solver validation result.} Edits reached 50 peers in a median of \fanEventPfiftyF~ms on loopback, and the configurator held 60 frames per second up to about 50 components.
+Plumbing assemblies are cheap to instrument, yet the tools that edit, simulate, and monitor them rarely share one authoritative model. We present PipeLab, a browser-based digital twin in which any number of Web3D clients edit one component-and-port graph held by a FastAPI service. Measuring the first version exposed three consistency faults: an edit made from a stale snapshot was lost in all \lostTrials{} trials, no event sent during a disconnection was recovered, and socket churn failed \churnFailPct\% of writes. We therefore add a synchronization protocol with a per-project ordered event log, replay on reconnect, revision preconditions on every write, field ownership between users and sensors, and per-subscriber broadcast queues, and we state the ordering guarantee it gives. \tbd{E5'/E6'}{Re-run result: lost edits, recovered events, failed writes.} We also replace a least-loss heuristic, which does not conserve flow, with an EPANET solver behind the same graph; it matches an independent Darcy--Weisbach solution within \solverWorstPct\% and conserves mass at every junction. Edits reached 50 peers in a median of \fanEventPfiftyF~ms on loopback, and the configurator held 60 frames per second up to about 50 components.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -403,7 +438,7 @@ Revisions, origin & Absent & Built\\
 Field ownership & \texttt{PUT} replaces the row & Built\\
 Broadcast & Awaits each socket in turn & Per-socket queues\\
 Authentication & None; CORS open & Token, allow-list\\
-Solver & Least-loss heuristic & \tbd{P2}{EPANET}\\
+Solver & Least-loss heuristic & EPANET 2.2, Darcy--Weisbach\\
 Persistence & PostgreSQL, SQLite fallback & Built\\
 Broker fan-out & Redis runs, unused & Unused\\
 Sensors, telemetry route & Absent & Fields reserved\\
@@ -425,7 +460,7 @@ p_i=\max\bigl(0,\,P_s-L_i\bigr),\qquad q_i=\frac{o_i\,p_i}{\max(1,\,r_i)}, \labe
 \end{gather}
 where $\pi$ is a path over valid joints, $\lambda_j$ is the stored pressure loss of part $j$ (by default 2~psi for a pipe and 1~psi for a valve), $P_s$ is the source pressure, $o_i$ is the opening, and $r_i$ is the flow resistance. Tanks and closed parts carry no flow. A part warns above 82\% of its rating and fails above it, or sooner once age and fluid wear down its health. Open ports on pressurized parts become leaks, and the first failed part is named as the root cause. This first model is a heuristic with no demand and no flow-dependent head loss, and \eqref{eq:sim} does not conserve flow.
 
-The solver converts the same graph into an EPANET network \cite{rossman2020epanet} through WNTR \cite{klise2017wntr}, behind the same interface. Joints become junctions; pipes and elbows become pipes with their length, diameter, and the Hazen--Williams coefficient of their material (150 for PVC, 140 for copper, 130 for brass, 120 for steel); a valve becomes a throttle control valve whose setting follows its opening, or a closed link; a tap and every open port become emitters, so a leak's flow is physical; and the tank becomes a reservoir at the source head. A flag selects the heuristic, which serves as an ablation baseline.
+The solver converts the same graph into an EPANET~2.2 network \cite{rossman2020epanet} through WNTR \cite{klise2017wntr}, behind the same interface. Joined ports become junctions at their real elevation, one scene unit being one metre. Each part becomes a link between its port junctions with the inside diameter of its size and material (Schedule~40 for plastic and steel, Type~L for copper), its length, and a Darcy--Weisbach roughness; we avoid Hazen--Williams, whose constant coefficient is least reliable at the low velocities and small bores of building plumbing. Fittings add a minor-loss coefficient $K$ from standard tables \cite{cengel2018fluid}, and a ball valve's $K$ follows its opening by log-linear interpolation between 0.05 fully open, 5.5 one-third closed, and 210 two-thirds closed. The tank becomes a reservoir at the source head. A tap becomes an emitter sized to 2.2~gpm at 60~psi, and every open port an orifice emitter, $q=C_dA\sqrt{2gh}$ with $C_d=0.62$, so a leak's flow follows the pressure that drives it. An emitter whose node falls below zero pressure would draw water in, so it is removed and the network solved again. Every part then reports its upstream pressure, flow, velocity, and head loss, and warns when the velocity exceeds 2.4~m/s, the usual limit for cold water. A flag selects the heuristic, which serves as an ablation baseline.
 
 \subsection{Update Path}
 In the first version, the writer sent the full component in a \texttt{PUT}; the service replaced the row, committed, sent \texttt{component\_updated} with the stored component to each subscriber in turn, and then answered the writer. Fig.~\ref{fig:update}(a) traces how this path loses one of two concurrent edits, and Fig.~\ref{fig:update}(b) the revisioned path that replaces it. The browser applies that payload to its store and skips components with a local write still in flight. An earlier client re-fetched the whole project instead, a path we keep as an ablation. A sensor node will send a capture time, a sequence number, and quality flags to a telemetry endpoint limited to telemetry-owned fields.
@@ -469,7 +504,7 @@ In the first version, the writer sent the full component in a \texttt{PUT}; the 
 \label{sec:method}
 \textbf{RQ1:} Do client edits converge to one authoritative state, in normal use and after reconnects? \textbf{RQ2:} What latency and delivery does the service show as clients are added? \textbf{RQ3:} What frame rate and load size does the configurator achieve? \textbf{RQ4:} Which constraints limit larger networks, more clients, and live telemetry? Our targets are 100~ms from sensor capture to visible update, the real-time bound used in \cite{hlayel2025latency}, and 60 frames per second (FPS).
 
-All experiments ran on one laptop (Intel Core i5-10300H, 16~GB of RAM, Arch-based Linux) with the repository's Compose stack: one uvicorn worker on Python 3.12 and PostgreSQL 16, running the current code mounted read-only. Clients ran on the same machine over loopback, and each latency was taken on one monotonic clock in the test client. \emph{E1} sweeps the seed network's source pressure from 0 to 300~psi in 0.1~psi steps. \emph{E2} times the simulator on series chains of 5 to 2,000 components. \emph{E3} sends \rttN{} simulation requests. \emph{E4} measures action-to-peer latency for 1 to 50 subscribers, with 300 closed-loop updates in each of three runs, for three series: the \texttt{component\_updated} event that the browser now applies, the event plus the project fetch of the earlier client, and a \texttt{simulation\_completed} event. \emph{E5} has two clients edit different fields of one component from one snapshot in \lostTrials{} trials per arm, then counts events recovered after a disconnection. \emph{E6} opens and closes sockets from eight tasks during back-to-back writes for 60~s, with 25 steady subscribers. \emph{E7} measures the production bundle and the frame rate in Chromium at 1280$\times$800 for 5 to 200 components, rendered on the laptop's \gpuName{}. We re-run E5 and E6 on the protocol with the same scripts and parameters (E5', E6'). \emph{E8} validates the solver: the mass-balance residual at every junction, agreement with standalone EPANET on its example networks Net1 and Net3, and the error of the heuristic against the solver on the seed network and the E2 chains. E3 and E4 cover only the client-service-client path, so they show the service's share of the 100~ms budget, not whether the target is met.
+All experiments ran on one laptop (Intel Core i5-10300H, 16~GB of RAM, Arch-based Linux) with the repository's Compose stack: one uvicorn worker on Python 3.12 and PostgreSQL 16, running the current code mounted read-only. Clients ran on the same machine over loopback, and each latency was taken on one monotonic clock in the test client. \emph{E1} sweeps the seed network's source pressure from 0 to 300~psi in 0.1~psi steps. \emph{E2} times the simulator on series chains of 5 to 2,000 components. \emph{E3} sends \rttN{} simulation requests. \emph{E4} measures action-to-peer latency for 1 to 50 subscribers, with 300 closed-loop updates in each of three runs, for three series: the \texttt{component\_updated} event that the browser now applies, the event plus the project fetch of the earlier client, and a \texttt{simulation\_completed} event. \emph{E5} has two clients edit different fields of one component from one snapshot in \lostTrials{} trials per arm, then counts events recovered after a disconnection. \emph{E6} opens and closes sockets from eight tasks during back-to-back writes for 60~s, with 25 steady subscribers. \emph{E7} measures the production bundle and the frame rate in Chromium at 1280$\times$800 for 5 to 200 components, rendered on the laptop's \gpuName{}. We re-run E5 and E6 on the protocol with the same scripts and parameters (E5', E6'). \emph{E8} validates the solver: its flow through \solverPipes{} single pipes (three sizes, roughnesses, lengths, and heads) against the Darcy--Weisbach equation with the Swamee--Jain friction factor \cite{swamee1976explicit}, solved independently by bisection; the mass-balance residual at every junction over \solverSolves{} solves of the seed network and the E2 chains; and the heuristic against the solver on the same networks. E3 and E4 cover only the client-service-client path, so they show the service's share of the 100~ms budget, not whether the target is met.
 
 \section{Results}
 \label{sec:results}
@@ -544,7 +579,25 @@ Fig.~\ref{fig:scale}(a) shows simulator runtime: \scaleFive~ms for five componen
 Table~\ref{tab:convergence} gives the E5 results. When two clients edited different fields from one snapshot, one edit was lost in every trial, because \texttt{PUT} replaces the whole row: concurrent writes split the losses between the two fields, and sequential writes always lost the first edit. Re-reading before writing lost nothing. A client that disconnected received none of the \awaySent{} events sent in its absence, since the service keeps no history and the browser has no reconnect handler. Convergence thus held only while clients stayed connected and never wrote from stale state. \tbd{E5'}{With the protocol: lost edits and recovered events (R'1).}
 
 \subsection{Solver Accuracy}
-\pending{E8}{Mass-balance residual; head and flow error against standalone EPANET on Net1 and Net3; heuristic error against the solver on the seed network and the E2 chains. Figure: heuristic vs.\ solver pressure and flow per part.}
+Over the \solverPipes{} single pipes, at Reynolds numbers from \solverMinRe{} to \solverMaxRe{}, the solver's flow differed from the independent solution by at most \solverWorstPct\%, and the largest mass-balance residual over \solverSolves{} solves was $\solverResidual$~L/min. Table~\ref{tab:solver} compares the two models on the seed network at 40~psi. The solver carries the same \solverSeedFlow~L/min through every part, at \solverSeedVelocity~m/s, while the heuristic's flow changes from part to part; most of the solver's pressure drop is the 2.25~m rise of the first pipe, which the heuristic ignores, not friction. On the E2 chains the heuristic's flow varied by up to \solverChainSpread\% along one series run, and at 100 parts its tap pressure fell to \solverChainTapH~psi where the solver gives \solverChainTapE~psi. The solver costs more time: \solverMsFive~ms at 5 parts, \solverMsHundred~ms at 100, and \solverMsTwoK~ms at 2,000, against \scaleTwoK~ms for the heuristic at 2,000. That fits the interactive budget up to a few hundred parts.
+
+\begin{table}[!t]
+\caption{Heuristic and Solver on the Seed Network at 40~psi (E8)}
+\label{tab:solver}
+\centering
+\footnotesize
+\pgfplotstabletypeset[
+  col sep=space, string type,
+  every head row/.style={before row=\toprule, after row=\midrule},
+  every last row/.style={after row=\bottomrule},
+  columns={label,hpsi,epsi,hflow,eflow},
+  columns/label/.style={column name=\textbf{Part}, column type=l},
+  columns/hpsi/.style={column name=\textbf{Heur. psi}, column type=r},
+  columns/epsi/.style={column name=\textbf{Solver psi}, column type=r},
+  columns/hflow/.style={column name=\textbf{Heur. flow}, column type=r},
+  columns/eflow/.style={column name=\textbf{Solver L/min}, column type=r},
+]\tableSolverSeed
+\end{table}
 
 \begin{table}[!t]
 \caption{State Convergence, First Version and Now (E5)}
@@ -568,7 +621,7 @@ Disconnected, reconnected & \awaySent & \awayReplayed & \tbd{E5'}{}\\
 \end{table}
 
 \section{Discussion and Limitations}
-Applying the payload that the event already carries cut the 50-client median from \fanGetPfiftyF~ms to \fanEventPfiftyF~ms without new infrastructure, so Redis can stay out of the design until a multi-worker deployment needs it (RQ2). The churn failure needs only a copy of the subscriber set before sending, but it shows that delivery must be tested under membership change, not just steady load. For network size, rendering is the first limit (RQ4): the simulator handles 2,000 components in \scaleTwoK~ms, while the frame rate drops below 60~FPS beyond about 50. The service uses a small share of the 100~ms budget on loopback, but published latencies near 300~ms for low-cost sensor nodes \cite{amirkhanov2025evaluating} suggest that the wireless and protocol stages are the larger risk, which only hardware tests can settle.
+Applying the payload that the event already carries cut the 50-client median from \fanGetPfiftyF~ms to \fanEventPfiftyF~ms without new infrastructure, so Redis can stay out of the design until a multi-worker deployment needs it (RQ2). The churn failure needs only a copy of the subscriber set before sending, but it shows that delivery must be tested under membership change, not just steady load. For network size, rendering is the first limit (RQ4): the heuristic handles 2,000 components in \scaleTwoK~ms and the solver in \solverMsTwoK~ms, while the frame rate drops below 60~FPS beyond about 50. The service uses a small share of the 100~ms budget on loopback, but published latencies near 300~ms for low-cost sensor nodes \cite{amirkhanov2025evaluating} suggest that the wireless and protocol stages are the larger risk, which only hardware tests can settle.
 
 The lost-update result is the strongest argument for the protocol. Field-level patches fix this case, revision checks catch the rest \cite{kung1981optimistic,rfc9110}, and field ownership keeps telemetry from colliding with users. Its guarantees rest on one service process; several would need a shared ordered log, such as a stream partitioned by project, with the same replay rules.
 
@@ -638,6 +691,12 @@ R. Fielding, M. Nottingham, and J. Reschke, Eds., ``HTTP semantics,'' Internet E
 
 \bibitem{klise2017wntr}
 K. A. Klise, M. Bynum, D. Moriarty, and R. Murray, ``A software framework for assessing the resilience of drinking water systems to disasters with an example earthquake case study,'' \emph{Environ. Model. Softw.}, vol. 95, pp. 420--431, Sep. 2017, \doi{10.1016/j.envsoft.2017.06.022}.
+
+\bibitem{cengel2018fluid}
+Y. A. \c{C}engel and J. M. Cimbala, \emph{Fluid Mechanics: Fundamentals and Applications}, 4th ed. New York, NY, USA: McGraw-Hill, 2018.
+
+\bibitem{swamee1976explicit}
+P. K. Swamee and A. K. Jain, ``Explicit equations for pipe-flow problems,'' \emph{J. Hydraul. Div.}, vol. 102, no. 5, pp. 657--664, May 1976.
 \end{thebibliography}
 
 \end{document}
