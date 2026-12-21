@@ -3,6 +3,13 @@
 Versions: 0.x = drafts · 1.0.0 = first submission · next major = post-review revision / camera-ready.
 Each version's sources (and PDF, when one was exported) are frozen in `releases/vX.Y.Z/`.
 
+## v0.6.0 · 2026-12-21 · draft
+
+- New title: Toward a Digital Twin of Plumbing Assemblies: Consistent Multi-Client Web3D Editing with an EPANET-Backed Solver
+- Adds the built sync protocol and the EPANET-backed solver
+- E5', E6' and E8 are placeholders
+- No ESP32 anywhere
+
 ## v0.5.0 · 2026-12-21 · draft
 
 - Renamed from docs/paper (tags paper/v*): now the PipeLab paper, the web twin only
