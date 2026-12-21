@@ -1,4 +1,4 @@
-# Changelog · PipeLab: A Multi-Client Web3D Digital Twin for Fluid Networks
+# Changelog · Toward a Digital Twin of Plumbing Assemblies: Consistent Multi-Client Web3D Editing with an EPANET-Backed Solver
 
 Versions: 0.x = drafts · 1.0.0 = first submission · next major = post-review revision / camera-ready.
 Each version's sources (and PDF, when one was exported) are frozen in `releases/vX.Y.Z/`.

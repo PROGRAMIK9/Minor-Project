@@ -13,6 +13,17 @@
 \newcommand{\docstamp}{\ifx\st@status\st@draftword\thanks{Draft v\docversion, \docdate\ (commit \texttt{\doccommit}).}\fi}
 \makeatother
 
+% Placeholders for results and facts not yet available. They print in red in a
+% draft and stop the build with an error for any other status, so a submitted
+% PDF cannot contain one. `docver.py status` counts them.
+%   \tbd{ID}{what goes here}      inline
+%   \pending{ID}{what goes here}  a boxed paragraph
+\makeatletter
+\newcommand{\st@pendingguard}[1]{\ifx\st@status\st@draftword\else\errmessage{Pending item #1 left in a \docstatus\space build}\fi}
+\DeclareRobustCommand{\tbd}[2]{\st@pendingguard{#1}\textcolor{statusFailed}{\textbf{[#1]}\if\relax\detokenize{#2}\relax\else~#2\fi}}
+\DeclareRobustCommand{\pending}[2]{\par\st@pendingguard{#1}\noindent\fcolorbox{statusFailed}{statusFailed!6}{\parbox{\dimexpr\columnwidth-2\fboxsep-2\fboxrule\relax}{\footnotesize\textbf{Pending #1.} #2}}\par}
+\makeatother
+
 % Single-file, Overleaf-ready source (pdfLaTeX). All figures are drawn with
 % TikZ/pgfplots. The block between the GENERATED DATA markers is written by
 % simulation/to_pgfplots.py from simulation/results/*.csv; edit the data,
@@ -285,7 +296,7 @@ n idle sim simlow
 %%% END GENERATED DATA
 
 
-\title{PipeLab: A Multi-Client Web3D Digital Twin for Fluid Networks\docstamp}
+\title{Toward a Digital Twin of Plumbing Assemblies: Consistent Multi-Client Web3D Editing with an EPANET-Backed Solver\docstamp}
 
 \author{\IEEEauthorblockN{Gopal Krishna J S, M Aaryamann Prabhu, Saravanan C, Andhe Dharani}
 \IEEEauthorblockA{Department of Master of Computer Applications\\
@@ -295,7 +306,7 @@ RV College of Engineering\textsuperscript{\textregistered}, Bengaluru, India}}
 \maketitle
 
 \begin{abstract}
-Low-cost sensors make it practical to instrument plumbing networks and small fluid assemblies, yet the tools that edit, simulate, and monitor them rarely share one authoritative model. PipeLab joins an ESP32 telemetry tier, a FastAPI synchronization service, and a React Three Fiber Web3D configurator around a device-independent component-and-port graph. The editor, simulator, and event service run today; the ESP32 tier is designed but not yet built. On one laptop over loopback, a peer among 50 subscribed clients received an edit in a median of \fanEventPfiftyF~ms, against \fanGetPfiftyF~ms for an earlier client that re-fetched the project on every event. The simulator scaled near-linearly to 2{,}000 components, while the configurator held 60 frames per second only up to 50. The tests also exposed the faults our synchronization design targets: stale snapshots lost an edit in all \lostTrials{} trials, no event sent during a disconnection was recovered, and heavy socket churn made \churnFailPct\% of writes fail. The 100~ms sensor-to-client target remains untested.
+Plumbing assemblies are cheap to instrument, yet the tools that edit, simulate, and monitor them rarely share one authoritative model. We present PipeLab, a browser-based digital twin in which any number of Web3D clients edit one component-and-port graph held by a FastAPI service. Measuring the first version exposed three consistency faults: an edit made from a stale snapshot was lost in all \lostTrials{} trials, no event sent during a disconnection was recovered, and socket churn failed \churnFailPct\% of writes. We therefore add a synchronization protocol with a per-project ordered event log, replay on reconnect, revision preconditions on every write, field ownership between users and sensors, and per-subscriber broadcast queues, and we state the ordering guarantee it gives. \tbd{E5'/E6'}{Re-run result: lost edits, recovered events, failed writes.} We also replace a least-loss heuristic, which does not conserve flow, with an EPANET solver behind the same graph. \tbd{E8}{Solver validation result.} Edits reached 50 peers in a median of \fanEventPfiftyF~ms on loopback, and the configurator held 60 frames per second up to about 50 components.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -305,7 +316,7 @@ Digital twin, Internet of Things, state synchronization, water distribution, Web
 \section{Introduction}
 A digital twin is a virtual counterpart that stays linked to a physical system \cite{grieves2017twin}; for a fluid assembly, it can show where a fault started. ESP32 microcontrollers collect flow and pressure data at low cost \cite{maier2017esp32}, and browser 3D rendering lets anyone inspect the assembly without installing software \cite{evans2014web3d}. The harder part is that the sensors, the simulator, and every open client must agree on which components exist and what state each one is in: if a valve is closed in one browser, every other view has to show it closed.
 
-Kritzinger \emph{et al.} separate a digital model, a digital shadow, and a digital twin by whether data flows automatically in neither, one, or both directions \cite{kritzinger2018classification}. A twin in that sense needs one source of truth, defined update rules, and measured limits on how quickly a change reaches everyone. Earlier work covers industrial twins, synchronization bridges, water-network twins, and web platforms \cite{tao2019industry,fuller2020enabling,liang2020bridge,conejos2020water,li2025platform}, but rarely an ESP32-class sensor and several browser clients sharing one model with attributed, ordered updates. We present PipeLab, a browser-based editor and digital twin for plumbing networks, and contribute (i)~a device-independent network model that ties telemetry and Web3D clients together through stable component and port identifiers; (ii)~a bidirectional synchronization design with origin, revision, and field-ownership rules, not yet implemented, and experiments that show why the baseline needs it; and (iii)~a reproducible evaluation of simulator behavior, fan-out latency, state convergence, and rendering, generated entirely by scripts published with the source. ESP32 integration and live telemetry do not exist yet; for them we describe a design and report no results.
+Kritzinger \emph{et al.} separate a digital model, a digital shadow, and a digital twin by whether data flows automatically in neither, one, or both directions \cite{kritzinger2018classification}. A twin in that sense needs one source of truth, defined update rules, and measured limits on how quickly a change reaches everyone. Earlier work covers industrial twins, synchronization bridges, water-network twins, and web platforms \cite{tao2019industry,fuller2020enabling,liang2020bridge,conejos2020water,li2025platform}, but rarely an ESP32-class sensor and several browser clients sharing one model with attributed, ordered updates. We present PipeLab, a browser-based editor and digital twin for plumbing assemblies, and contribute (i)~a device-independent model that ties Web3D clients and sensors together through stable component and port identifiers; (ii)~measurements of where a straightforward multi-client design loses consistency, and a synchronization protocol, now implemented, that removes each fault; (iii)~an EPANET-backed solver behind the same graph, with the original heuristic kept as an ablation; and (iv)~a reproducible evaluation generated entirely by scripts published with the source. Sensor hardware is outside the scope of this paper; the protocol already reserves the fields it will write.
 
 \section{Related Work}
 \subsection{Digital Twins and Synchronization}
@@ -320,9 +331,9 @@ Li and Hong built an open web-based twin platform that joins building sensors wi
 We found no work that combines an ESP32-class edge tier, a split between telemetry-owned and user-owned fields, several synchronized Web3D clients, and a measured account of where the baseline loses consistency. PipeLab targets that combination.
 
 \section{Architecture}
-Our reference rig has a tank, a pipe run, a valve, an ESP32 flow sensor, and an outlet, and operators must see one another's valve changes. Four principles guide the design. The service holds the \emph{one authoritative state}: clients load a snapshot, subscribe to events, and submit edits through the API. Every update carries an \emph{origin and a revision}, so ordering and delay can be reconstructed. \emph{Field ownership} gives flow rate, pulse count, and sensor-quality flags to telemetry, and valve setpoints, placement, and configuration to users; neither side may overwrite the other. Finally, the \emph{model is shared while presentation is client-specific}. The first and last principles hold in PipeLab today; the other two do not (Table~\ref{tab:status}).
+Our reference rig has a tank, a pipe run, a valve, an ESP32 flow sensor, and an outlet, and operators must see one another's valve changes. Four principles guide the design. The service holds the \emph{one authoritative state}: clients load a snapshot, subscribe to events, and submit edits through the API. Every update carries an \emph{origin and a revision}, so ordering and delay can be reconstructed. \emph{Field ownership} gives flow rate, pulse count, and sensor-quality flags to telemetry, and valve setpoints, placement, and configuration to users; neither side may overwrite the other. Finally, the \emph{model is shared while presentation is client-specific}. The first version implemented only the first and last principles; all four now hold (Table~\ref{tab:status}).
 
-In Fig.~\ref{fig:architecture}, the edge tier will publish timestamped, sequence-numbered measurements; the synchronization tier validates, persists, and broadcasts state; and the client tier holds any number of browser configurators. Geometry is stored in component-local coordinates, and a joint carries water only while its two ports meet in project coordinates. In the planned update path, each write carries the revision it was based on, the service rejects a stale one with a precondition failure \cite{rfc9110}, and a client that falls behind receives a fresh snapshot. These rules are design, not code; Section~\ref{sec:convergence} measures what happens without them.
+In Fig.~\ref{fig:architecture}, the edge tier will publish timestamped, sequence-numbered measurements; the synchronization tier validates, persists, and broadcasts state; and the client tier holds any number of browser configurators. Geometry is stored in component-local coordinates, and a joint carries water only while its two ports meet in project coordinates. Each write carries the revision it was based on, the service rejects a stale one with a precondition failure \cite{rfc9110}, and a client that falls behind replays the events it missed (Section~\ref{sec:protocol}). Section~\ref{sec:convergence} measures the first version, which had none of these rules.
 
 \begin{figure*}[!t]
 \centering
@@ -342,9 +353,9 @@ In Fig.~\ref{fig:architecture}, the edge tier will publish timestamped, sequence
   \node[planned, box] (esp) at (28,0) {ESP32 sensor node\\pulse ISR, analog pressure};
   % ---- synchronization tier ----------------------------------------------
   \node[planned, box] (tele) at (28,-29) {Telemetry endpoint\\telemetry-owned fields};
-  \node[planned, box] (gate) at (62,-29) {Revision \& ownership\\check (412 / 403)};
-  \node[built, box] (rest) at (96,-29) {REST API\\least-loss simulator};
-  \node[built, box] (ws) at (130,-29) {WebSocket hub\\\{version, type, id, payload\}};
+  \node[built, box] (gate) at (62,-29) {Revision \& ownership\\check (412 / 403)};
+  \node[built, box] (rest) at (96,-29) {REST API, event log\\EPANET solver};
+  \node[built, box] (ws) at (130,-29) {WebSocket hub\\ordered, replay on \texttt{?since=}};
   \node[built, box] (db) at (96,-16) {PostgreSQL\\SQLite fallback};
   \node[idle, box] (redis) at (130,-16) {Redis pub/sub\\provisioned, unused};
   % ---- client tier -------------------------------------------------------
@@ -354,7 +365,7 @@ In Fig.~\ref{fig:architecture}, the edge tier will publish timestamped, sequence
   \draw[plan] (esp) -- node[lbl, right=1mm] {timestamped, sequenced samples} (tele);
   \draw[plan] (tele) -- (gate);
   \draw[plan] (gate) -- node[lbl, above] {validated} (rest);
-  \draw[both] (web.north) |- node[lbl, pos=.25, left] {edits} ([yshift=-2mm]gate.south) -| ([xshift=-6mm]rest.south);
+  \draw[both] (web.north) -- node[lbl, left] {edits} (gate.south);
   \draw[both] (rest) -- node[lbl, right] {persist} (db);
   \draw[flow] (rest) -- node[lbl, above] {events} (ws);
   \draw[flow] (ws) -- (peer);
@@ -368,7 +379,7 @@ In Fig.~\ref{fig:architecture}, the edge tier will publish timestamped, sequence
   \node[idle, minimum width=5mm, minimum height=3mm, inner sep=0pt] (k3) at (153,0) {};
   \node[right=1mm of k3, font=\tiny] {unused};
 \end{tikzpicture}
-\caption{PipeLab in three tiers. Edits from every client pass through one service that persists them and broadcasts the result; the planned revision and ownership check sits in front of every write, so telemetry and users can never overwrite each other's fields.}
+\caption{PipeLab in three tiers. Every write passes the revision and ownership check, is stored with its event in one transaction, and is broadcast in sequence order; a client that reconnects replays what it missed. Dashed parts are designed but not built.}
 \label{fig:architecture}
 \end{figure*}
 
@@ -377,40 +388,47 @@ In Fig.~\ref{fig:architecture}, the edge tier will publish timestamped, sequence
 The front end (about 3,700 lines of TypeScript) renders a domain graph, free of Three.js state, through React Three Fiber and a Zustand store. Each component has a stable identifier, one of six types, a material, a pressure rating, and named ports with a local position, direction, and diameter. Connections reference component and port identifiers, never visual proximity alone. The back end is a FastAPI service of about 400 lines of Python with 16 HTTP routes and one WebSocket route, run by Docker Compose with PostgreSQL. Clients load a project, send edits through REST, and subscribe to \texttt{/ws/projects/\{id\}} for events in a \{\texttt{version}, \texttt{type}, \texttt{project\_id}, \texttt{payload}\} envelope. Table~\ref{tab:status} maps the design against the repository.
 
 \begin{table}[!t]
-\caption{Design Elements Against the Repository}
+\caption{Design Elements: First Version and Now}
 \label{tab:status}
 \centering
 \footnotesize
-\begin{tabularx}{\columnwidth}{@{}p{0.34\columnwidth}Yl@{}}
+\begin{tabularx}{\columnwidth}{@{}p{0.3\columnwidth}Yl@{}}
 \toprule
-\textbf{Element} & \textbf{In the code today} & \textbf{Status}\\
+\textbf{Element} & \textbf{First version (measured)} & \textbf{Now}\\
 \midrule
 Component-port graph & Stable IDs, typed ports & Built\\
-Event channel & Four-field envelope, version 1 & Built\\
-Client event handling & Applies payloads in place & Built\\
+Event channel & Four-field envelope & Ordered log\\
+Snapshot and replay & No reconnect logic & Built\\
+Revisions, origin & Absent & Built\\
+Field ownership & \texttt{PUT} replaces the row & Built\\
+Broadcast & Awaits each socket in turn & Per-socket queues\\
+Authentication & None; CORS open & Token, allow-list\\
+Solver & Least-loss heuristic & \tbd{P2}{EPANET}\\
 Persistence & PostgreSQL, SQLite fallback & Built\\
-Simulator & Least-loss heuristic, no solver & Demo only\\
-Mesh import & Local to one browser & Partial\\
-Broker fan-out & Redis runs, nothing calls it & Unused\\
-Revision, origin, sequence & Absent from the envelope & Planned\\
-Field ownership & \texttt{PUT} replaces the whole row & Planned\\
-Snapshot and replay & No reconnect logic & Planned\\
-Authentication & None; CORS open to all & Planned\\
-ESP32, telemetry route & Absent & Planned\\
+Broker fan-out & Redis runs, unused & Unused\\
+Sensors, telemetry route & Absent & Fields reserved\\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\subsection{Simulator}
+\subsection{Synchronization Protocol}
+\label{sec:protocol}
+Every change is stored with an event in one transaction, and the event takes the next value of a per-project counter \texttt{seq}. The envelope gains \texttt{seq}, \texttt{origin} (client, kind, and user), and a timestamp, and remains readable by first-version clients. A client subscribes with \texttt{?since=}$k$, the \texttt{seq} of its snapshot or of the last event it applied. The service registers the subscriber's queue before reading the log, replays every event after $k$, marks the end of the replay, and then forwards live events, dropping any it has already sent. A client that sees \texttt{seq} jump past $k+1$ reconnects and replays from $k$. With one service process, a database that serializes the counter, and no yield between commit and publish, each client therefore applies $e_{k+1}, e_{k+2}, \dots$ exactly once, in order, with no gap; a test fails if any publishing route could break the last condition.
+
+Each component carries a \texttt{revision}. A write sends the revision it was based on in \texttt{If-Match}, and a stale one returns 412 with the current component \cite{rfc9110}, which the browser shows as a prompt to keep the other version or save its own over it. \texttt{PATCH} changes only the named fields, and the browser chains its own revisions so that a fast drag never conflicts with itself. Telemetry fields may be written only by a sensor origin, and a sensor may write nothing else (403). Each socket owns a bounded queue and a sender task, so a write never waits on a socket, and one that stalls or fails is closed and replays on reconnect.
+
+\subsection{Solver}
 The API computes all results. It keeps only joints whose two ports lie within 0.2~m of each other and runs a heap-based least-cost search from the tank $s$. A closed valve or tap is reached, so its inlet stays pressurized, but it is never passed. For each reachable component $i$,
 \begin{gather}
 L_i=\min_{\pi:\,s\rightsquigarrow i}\;\sum_{j\in\pi,\,j\neq i}\lambda_j, \label{eq:loss}\\
 p_i=\max\bigl(0,\,P_s-L_i\bigr),\qquad q_i=\frac{o_i\,p_i}{\max(1,\,r_i)}, \label{eq:sim}
 \end{gather}
-where $\pi$ is a path over valid joints, $\lambda_j$ is the stored pressure loss of part $j$ (by default 2~psi for a pipe and 1~psi for a valve), $P_s$ is the source pressure, $o_i$ is the opening, and $r_i$ is the flow resistance. Tanks and closed parts carry no flow. A part warns above 82\% of its rating and fails above it, or sooner once age and fluid wear down its health. Open ports on pressurized parts become leaks, and the first failed part is named as the root cause. The model is a heuristic with no demand and no flow-dependent head loss, so a solver such as EPANET \cite{rossman2020epanet} can replace it behind the same graph.
+where $\pi$ is a path over valid joints, $\lambda_j$ is the stored pressure loss of part $j$ (by default 2~psi for a pipe and 1~psi for a valve), $P_s$ is the source pressure, $o_i$ is the opening, and $r_i$ is the flow resistance. Tanks and closed parts carry no flow. A part warns above 82\% of its rating and fails above it, or sooner once age and fluid wear down its health. Open ports on pressurized parts become leaks, and the first failed part is named as the root cause. This first model is a heuristic with no demand and no flow-dependent head loss, and \eqref{eq:sim} does not conserve flow.
+
+The solver converts the same graph into an EPANET network \cite{rossman2020epanet} through WNTR \cite{klise2017wntr}, behind the same interface. Joints become junctions; pipes and elbows become pipes with their length, diameter, and the Hazen--Williams coefficient of their material (150 for PVC, 140 for copper, 130 for brass, 120 for steel); a valve becomes a throttle control valve whose setting follows its opening, or a closed link; a tap and every open port become emitters, so a leak's flow is physical; and the tank becomes a reservoir at the source head. A flag selects the heuristic, which serves as an ablation baseline.
 
 \subsection{Update Path and Edge Tier}
-The writer sends the full component in a \texttt{PUT}. Fig.~\ref{fig:update}(a) traces how this path loses one of two concurrent edits, and Fig.~\ref{fig:update}(b) the revisioned path that replaces it. The service replaces the row, commits, sends \texttt{component\_updated} with the stored component to each subscriber in turn, and then answers the writer. The browser applies that payload to its store and skips components with a local write still in flight. An earlier client re-fetched the whole project instead, a path we keep as an ablation. The planned ESP32 node will count flow-sensor pulses in an interrupt routine, read analog pressure, and send a capture time, a sequence number, and quality flags to a telemetry endpoint limited to telemetry-owned fields.
+In the first version, the writer sent the full component in a \texttt{PUT}; the service replaced the row, committed, sent \texttt{component\_updated} with the stored component to each subscriber in turn, and then answered the writer. Fig.~\ref{fig:update}(a) traces how this path loses one of two concurrent edits, and Fig.~\ref{fig:update}(b) the revisioned path that replaces it. The browser applies that payload to its store and skips components with a local write still in flight. An earlier client re-fetched the whole project instead, a path we keep as an ablation. A sensor node will send a capture time, a sequence number, and quality flags to a telemetry endpoint limited to telemetry-owned fields.
 
 \begin{figure}[!t]
 \centering
@@ -434,7 +452,7 @@ The writer sends the full component in a \texttt{PUT}. Fig.~\ref{fig:update}(a) 
   \node[m, text=statusFailed, align=center, font=\tiny\bfseries] at (43,-30) {row replaced: A's close is lost\\(E5: 500 of 500 trials)};
   \draw[ink!30] (-2,-37) -- (88,-37);
   % ---- (b) planned path --------------------------------------------------
-  \node[panel] at (-2,-41.5) {(b) Planned: field \texttt{PATCH} with a revision};
+  \node[panel] at (-2,-41.5) {(b) Now: field \texttt{PATCH} with a revision};
   \draw[msg, seriesA] (6,-47) -- node[m, above] {\texttt{PATCH} open, If-Match $r_0$} (43,-47);
   \draw[ret] (43,-51) -- node[m, above] {200, now $r_1$} (6,-51);
   \draw[msg, seriesB] (80,-57) -- node[m, above] {\texttt{PATCH} material, If-Match $r_0$} (43,-57);
@@ -443,7 +461,7 @@ The writer sends the full component in a \texttt{PUT}. Fig.~\ref{fig:update}(a) 
   \draw[ret, seriesC] (43,-71) -- node[m, above] {200, now $r_2$} (80,-71);
   \node[m, text=seriesC, font=\tiny\bfseries] at (43,-76) {both edits kept};
 \end{tikzpicture}
-\caption{Two clients edit different fields of one valve from the same snapshot. (a)~The current \texttt{PUT} replaces the whole row, so the later write silently erases the earlier one. (b)~With a revision precondition \cite{rfc9110}, the stale write is refused, re-read and re-applied, and both edits survive.}
+\caption{Two clients edit different fields of one valve from the same snapshot. (a)~The first version's \texttt{PUT} replaced the whole row, so the later write silently erases the earlier one. (b)~With a revision precondition \cite{rfc9110}, the stale write is refused, re-read and re-applied, and both edits survive.}
 \label{fig:update}
 \end{figure}
 
@@ -451,7 +469,7 @@ The writer sends the full component in a \texttt{PUT}. Fig.~\ref{fig:update}(a) 
 \label{sec:method}
 \textbf{RQ1:} Do client edits converge to one authoritative state, in normal use and after reconnects? \textbf{RQ2:} What latency and delivery does the service show as clients are added? \textbf{RQ3:} What frame rate and load size does the configurator achieve? \textbf{RQ4:} Which constraints limit larger networks, more clients, and live telemetry? Our targets are 100~ms from sensor capture to visible update, the real-time bound used in \cite{hlayel2025latency}, and 60 frames per second (FPS).
 
-All experiments ran on one laptop (Intel Core i5-10300H, 16~GB of RAM, Arch-based Linux) with the repository's Compose stack: one uvicorn worker on Python 3.12 and PostgreSQL 16, running the current code mounted read-only. Clients ran on the same machine over loopback, and each latency was taken on one monotonic clock in the test client. \emph{E1} sweeps the seed network's source pressure from 0 to 300~psi in 0.1~psi steps. \emph{E2} times the simulator on series chains of 5 to 2,000 components. \emph{E3} sends \rttN{} simulation requests. \emph{E4} measures action-to-peer latency for 1 to 50 subscribers, with 300 closed-loop updates in each of three runs, for three series: the \texttt{component\_updated} event that the browser now applies, the event plus the project fetch of the earlier client, and a \texttt{simulation\_completed} event. \emph{E5} has two clients edit different fields of one component from one snapshot in \lostTrials{} trials per arm, then counts events recovered after a disconnection. \emph{E6} opens and closes sockets from eight tasks during back-to-back writes for 60~s, with 25 steady subscribers. \emph{E7} measures the production bundle and the frame rate in Chromium at 1280$\times$800 for 5 to 200 components, rendered on the laptop's \gpuName{}. E3 and E4 cover only the client-service-client path, so they show the service's share of the 100~ms budget, not whether the target is met.
+All experiments ran on one laptop (Intel Core i5-10300H, 16~GB of RAM, Arch-based Linux) with the repository's Compose stack: one uvicorn worker on Python 3.12 and PostgreSQL 16, running the current code mounted read-only. Clients ran on the same machine over loopback, and each latency was taken on one monotonic clock in the test client. \emph{E1} sweeps the seed network's source pressure from 0 to 300~psi in 0.1~psi steps. \emph{E2} times the simulator on series chains of 5 to 2,000 components. \emph{E3} sends \rttN{} simulation requests. \emph{E4} measures action-to-peer latency for 1 to 50 subscribers, with 300 closed-loop updates in each of three runs, for three series: the \texttt{component\_updated} event that the browser now applies, the event plus the project fetch of the earlier client, and a \texttt{simulation\_completed} event. \emph{E5} has two clients edit different fields of one component from one snapshot in \lostTrials{} trials per arm, then counts events recovered after a disconnection. \emph{E6} opens and closes sockets from eight tasks during back-to-back writes for 60~s, with 25 steady subscribers. \emph{E7} measures the production bundle and the frame rate in Chromium at 1280$\times$800 for 5 to 200 components, rendered on the laptop's \gpuName{}. We re-run E5 and E6 on the protocol with the same scripts and parameters (E5', E6'). \emph{E8} validates the solver: the mass-balance residual at every junction, agreement with standalone EPANET on its example networks Net1 and Net3, and the error of the heuristic against the solver on the seed network and the E2 chains. E3 and E4 cover only the client-service-client path, so they show the service's share of the 100~ms budget, not whether the target is met.
 
 \section{Results}
 \label{sec:results}
@@ -483,7 +501,7 @@ Fig.~\ref{fig:sim}(a) shows the seed network at 40~psi. Pressure falls monotonic
 \subsection{Latency and Fan-Out}
 A simulation request took \rttPfifty~ms at the median and \rttPninetynine~ms at the 99th percentile for a \simBytes-byte response. In Fig.~\ref{fig:latency}, event delivery, now the browser's path, barely moved with client count: the median rose from \fanEventPfiftyA~ms at one client to \fanEventPfiftyF~ms at 50, with a 95th percentile of \fanEventPninetyfiveF~ms. Sending to each socket in turn is not a bottleneck at this scale. In the earlier client every peer re-fetched the project at once, so requests queued at one worker; its median grew from \fanGetPfiftyA~ms at one client to \fanGetPfiftyF~ms at 50, and its 95th percentile reached \fanGetPninetyfiveE~ms at 25 clients and \fanGetPninetyfiveF~ms at 50. A \texttt{simulation\_completed} event carries its result and took \fanSimPfiftyF~ms at 50 clients for a \fanSimBytes-byte payload. Clients received \fanDelivered{} updates with \fanTimeouts{} timeouts.
 
-E6 exposed a fault in the broadcast loop. At \churnJoinRate{} socket joins per second, \churnFailed{} of \churnUpdates{} writes (\churnFailPct\%) failed: \churnErrors{} returned HTTP 500 and \churnDropped{} found their connection closed. The service iterates over the live subscriber set while awaiting each send, so a socket that joins or leaves mid-broadcast raises an exception after the edit has been committed, and the writer cannot tell whether it took effect.
+E6 exposed a fault in the broadcast loop. At \churnJoinRate{} socket joins per second, \churnFailed{} of \churnUpdates{} writes (\churnFailPct\%) failed: \churnErrors{} returned HTTP 500 and \churnDropped{} found their connection closed. The service iterates over the live subscriber set while awaiting each send, so a socket that joins or leaves mid-broadcast raises an exception after the edit has been committed, and the writer cannot tell whether it took effect. \tbd{E6'}{Failed writes with per-socket queues, same load.}
 
 \begin{figure}[!t]
 \centering
@@ -523,25 +541,28 @@ Fig.~\ref{fig:scale}(a) shows simulator runtime: \scaleFive~ms for five componen
 
 \subsection{State Convergence}
 \label{sec:convergence}
-Table~\ref{tab:convergence} gives the E5 results. When two clients edited different fields from one snapshot, one edit was lost in every trial, because \texttt{PUT} replaces the whole row: concurrent writes split the losses between the two fields, and sequential writes always lost the first edit. Re-reading before writing lost nothing. A client that disconnected received none of the \awaySent{} events sent in its absence, since the service keeps no history and the browser has no reconnect handler. Convergence thus holds only while clients stay connected and never write from stale state (RQ1).
+Table~\ref{tab:convergence} gives the E5 results. When two clients edited different fields from one snapshot, one edit was lost in every trial, because \texttt{PUT} replaces the whole row: concurrent writes split the losses between the two fields, and sequential writes always lost the first edit. Re-reading before writing lost nothing. A client that disconnected received none of the \awaySent{} events sent in its absence, since the service keeps no history and the browser has no reconnect handler. Convergence thus held only while clients stayed connected and never wrote from stale state. \tbd{E5'}{With the protocol: lost edits and recovered events (R'1).}
+
+\subsection{Solver Accuracy}
+\pending{E8}{Mass-balance residual; head and flow error against standalone EPANET on Net1 and Net3; heuristic error against the solver on the seed network and the E2 chains. Figure: heuristic vs.\ solver pressure and flow per part.}
 
 \begin{table}[!t]
-\caption{State Convergence Without Revisions (E5)}
+\caption{State Convergence, First Version and Now (E5)}
 \label{tab:convergence}
 \centering
 \footnotesize
-\begin{tabularx}{\columnwidth}{@{}Yrr@{}}
+\begin{tabularx}{\columnwidth}{@{}Yrrr@{}}
 \toprule
-\textbf{Scenario} & \textbf{Trials} & \textbf{Data lost}\\
+\textbf{Scenario} & \textbf{Trials} & \textbf{Lost, first} & \textbf{Lost, now}\\
 \midrule
-Stale snapshot, concurrent writes & \lostTrials & \lostConc\\
-Stale snapshot, sequential writes & \lostTrials & \lostSeq\\
-Fresh read before writing (control) & \lostTrials & \lostFresh\\
+Stale snapshot, concurrent & \lostTrials & \lostConc & \tbd{E5'}{}\\
+Stale snapshot, sequential & \lostTrials & \lostSeq & \tbd{E5'}{}\\
+Fresh read first (control) & \lostTrials & \lostFresh & \tbd{E5'}{}\\
 \midrule
-\textbf{Scenario} & \textbf{Sent} & \textbf{Received}\\
+\textbf{Scenario} & \textbf{Sent} & \textbf{Recv., first} & \textbf{Recv., now}\\
 \midrule
-Connected client (control) & \awaySent & \awayControl\\
-Disconnected, then reconnected & \awaySent & \awayReplayed\\
+Connected (control) & \awaySent & \awayControl & \tbd{E5'}{}\\
+Disconnected, reconnected & \awaySent & \awayReplayed & \tbd{E5'}{}\\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -549,18 +570,18 @@ Disconnected, then reconnected & \awaySent & \awayReplayed\\
 \section{Discussion and Limitations}
 Applying the payload that the event already carries cut the 50-client median from \fanGetPfiftyF~ms to \fanEventPfiftyF~ms without new infrastructure, so Redis can stay out of the design until a multi-worker deployment needs it (RQ2). The churn failure needs only a copy of the subscriber set before sending, but it shows that delivery must be tested under membership change, not just steady load. For network size, rendering is the first limit (RQ4): the simulator handles 2,000 components in \scaleTwoK~ms, while the frame rate drops below 60~FPS beyond about 50. The service uses a small share of the 100~ms budget on loopback, but published ESP32 latencies near 300~ms \cite{amirkhanov2025evaluating} suggest that the wireless and protocol stages are the larger risk, which only hardware tests can settle.
 
-The lost-update result is the strongest argument for the synchronization design. Field-level patches would fix this case, revision checks would catch the rest \cite{kung1981optimistic,rfc9110}, and field ownership would keep telemetry from colliding with users. The reconnect result calls for a snapshot on connect at the very least.
+The lost-update result is the strongest argument for the protocol. Field-level patches fix this case, revision checks catch the rest \cite{kung1981optimistic,rfc9110}, and field ownership keeps telemetry from colliding with users. Its guarantees rest on one service process; several would need a shared ordered log, such as a stream partitioned by project, with the same replay rules.
 
 These numbers are lower bounds. Loopback hides wireless delay, loss, and jitter, and one machine hosted the service, the database, and all clients. Except in E7, the clients were Python processes, not browsers. E4 used closed-loop pacing, so it says nothing about overload, and E7 used one synthetic layout on one machine.
 
 \section{Conclusion and Future Work}
-PipeLab brings ESP32 sensing and Web3D configurators together around one device-independent model. Once the client applied event payloads directly, it delivered edits to 50 clients in single-digit milliseconds, and its simulator scaled near-linearly to 2,000 components. It also lost every edit made from a stale snapshot, recovered no events after a disconnection, and failed writes under socket churn, which confirms that revisions, ownership rules, and replay are needed. This work does not validate the 100~ms sensor-to-client target or any hydraulic result. Next we will fix the broadcast loop, add snapshots on connect and revisioned field updates, profile rendering, and build and bench-validate the ESP32 telemetry path.
+PipeLab keeps any number of Web3D clients on one model of a plumbing assembly. Measuring its first version showed that fast fan-out is not enough: edits from stale snapshots were lost, events sent during a disconnection were never recovered, and socket churn failed writes. An ordered, replayable event log with revisioned writes, field ownership, and per-socket queues addresses each fault, and an EPANET-backed solver replaces a heuristic that did not conserve flow. \tbd{CONC}{One sentence on the E5', E6', and E8 results.} Next we will profile rendering beyond 50 components and connect real flow and pressure sensors through the reserved telemetry fields.
 
 \section*{Acknowledgment}
 The authors thank the Department of Master of Computer Applications, RV College of Engineering\textsuperscript{\textregistered}, for laboratory access and academic guidance, and the open-source communities behind React Three Fiber, FastAPI, and PostgreSQL.
 
 \balance
-\begin{thebibliography}{19}
+\begin{thebibliography}{20}
 \bibitem{grieves2017twin}
 M. Grieves and J. Vickers, ``Digital twin: Mitigating unpredictable, undesirable emergent behavior in complex systems,'' in \emph{Transdisciplinary Perspectives on Complex Systems}, F.-J. Kahlen, S. Flumerfelt, and A. Alves, Eds. Cham, Switzerland: Springer, 2017, pp. 85--113, doi: \href{https://doi.org/10.1007/978-3-319-38756-7_4}{10.1007/978-3-319-38756-7\_4}.
 
@@ -617,6 +638,9 @@ H. T. Kung and J. T. Robinson, ``On optimistic methods for concurrency control,'
 
 \bibitem{rfc9110}
 R. Fielding, M. Nottingham, and J. Reschke, Eds., ``HTTP semantics,'' Internet Eng. Task Force, RFC 9110, Jun. 2022, \doi{10.17487/RFC9110}.
+
+\bibitem{klise2017wntr}
+K. A. Klise, M. Bynum, D. Moriarty, and R. Murray, ``A software framework for assessing the resilience of drinking water systems to disasters with an example earthquake case study,'' \emph{Environ. Model. Softw.}, vol. 95, pp. 420--431, Sep. 2017, \doi{10.1016/j.envsoft.2017.06.022}.
 \end{thebibliography}
 
 \end{document}
