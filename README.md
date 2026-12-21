@@ -10,7 +10,7 @@ The interface is styled as a fluid-parts supermarket that every visitor shares:
 - **Shelf.** Each part has a price tag that shows its rated PSI and a barcode generated from its SKU (type, material, size).
 - **Cart.** A receipt shows the bill of materials and an event log with each event's origin.
 - **Directory.** Shows what is built and what is still on order (paper Table I), with the paper's measured results.
-- **Field ownership.** Labels separate the fields you own from the sensor fields that the ESP32 tier will own.
+- **Field ownership.** Labels separate the fields you own from the sensor fields that sensors will own.
 
 Component add, update and remove events are applied in place. Earlier, every event re-fetched the whole project: the paper's E4 measured 6.3 ms median with in-place updates against 132.8 ms with re-fetching, at 50 clients.
 

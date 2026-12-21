@@ -72,7 +72,7 @@ const TICKER = [
   "One authoritative state for every visitor",
   "Edits reach 50 peers in 6.3 ms (loopback)",
   "2,000 parts simulated in 18 ms",
-  "ESP32 telemetry aisle opening soon",
+  "Sensor telemetry aisle opening soon",
 ];
 
 export function Ticker({ className = "" }: { className?: string }) {
@@ -351,7 +351,7 @@ const DIRECTORY: [string, string, Stock][] = [
   ["Field ownership", "PUT replaces the whole row", "On order"],
   ["Snapshot and replay", "No reconnect logic", "On order"],
   ["Authentication", "None; CORS open to all", "On order"],
-  ["ESP32 telemetry route", "Designed, not built", "On order"],
+  ["Sensor telemetry route", "Designed, not built", "On order"],
 ];
 
 const FACTS: [string, string, string][] = [

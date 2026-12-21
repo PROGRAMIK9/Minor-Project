@@ -777,7 +777,7 @@ export default function App() {
                   <div className="tab-panel">
                     <p className="owner-note">
                       <span className="owner sensor">Sensor fields</span>
-                      Simulated for now. An ESP32 flow sensor will own these
+                      Simulated for now. A flow sensor will own these
                       once the telemetry tier is built.
                     </p>
                     <div className="metrics">
