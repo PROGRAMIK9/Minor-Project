@@ -1,0 +1,6 @@
+{
+  "title": "SpatialTwin-IoT: A Bidirectional Web3D Digital-Twin Framework for Smart Fluid Systems and Interactive Industrial Assemblies",
+  "main": "Minor_Project.tex",
+  "venue": "IEEE conference (target)",
+  "include": ["figures"]
+}

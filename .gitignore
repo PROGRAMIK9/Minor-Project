@@ -14,3 +14,7 @@ docs/paper/*.synctex.gz
 # Local SQLite fallback database
 backend/pipelab.db
 pipelab.db
+docs/paper/*.fls
+docs/paper/*.fdb_latexmk
+# Compiled PDFs live in releases/ only; the working copy is rebuilt on demand
+docs/*/Minor_Project.pdf
