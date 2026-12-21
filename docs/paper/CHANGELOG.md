@@ -3,6 +3,14 @@
 Versions: 0.x = drafts · 1.0.0 = first submission · next major = post-review revision / camera-ready.
 Each version's sources (and PDF, when one was exported) are frozen in `releases/vX.Y.Z/`.
 
+## v0.4.0 · 2026-12-21 · draft
+
+- Fig. 1 redrawn as a full-width three-tier lane diagram with a legend
+- Unity AR guide shown as a planned client
+- New Fig. 2: update-path sequence diagram, today's full-row PUT (E5) vs. the planned revisioned PATCH (412)
+- Draft stamp under the title (version, date, commit)
+- First version compiled and checked locally: no errors, overfull boxes or undefined references
+
 ## v0.3.0 · 2026-11-06 · draft
 
 - Retitled: "Mixed-Reality" dropped from the title; the AR/MR tier is described as design, not built.
