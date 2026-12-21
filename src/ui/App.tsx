@@ -93,6 +93,8 @@ const HELP: [string, string][] = [
   ["X / Y / Z", "Lock movement to an axis"],
   ["Arrow keys · W / S", "Nudge selection"],
   ["Delete", "Remove selection"],
+  ["Ctrl+D", "Duplicate selection"],
+  ["Ctrl+C / Ctrl+V", "Copy and paste a part"],
   ["Ctrl+Z", "Undo my last edit"],
   ["Ctrl+Shift+Z", "Redo"],
   ["Esc", "Cancel placement"],
@@ -213,7 +215,16 @@ export default function App() {
       if (target?.closest("input, textarea, select, [contenteditable]")) return;
       if (!(e.ctrlKey || e.metaKey)) return;
       const key = e.key.toLowerCase();
-      if (key === "z" && !e.shiftKey) {
+      const store = useStore.getState();
+      if (key === "d" && store.selected) {
+        e.preventDefault();
+        store.duplicate(store.selected);
+      } else if (key === "c" && store.selected && !window.getSelection()?.toString()) {
+        store.copy(store.selected);
+      } else if (key === "v" && store.clipboard) {
+        e.preventDefault();
+        store.paste();
+      } else if (key === "z" && !e.shiftKey) {
         e.preventDefault();
         undo();
       } else if ((key === "z" && e.shiftKey) || key === "y") {

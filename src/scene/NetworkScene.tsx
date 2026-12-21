@@ -547,6 +547,13 @@ function SceneContents() {
   const rotation3 = useStore((s) => s.placementRotation3);
   const setPlacementRotation3 = useStore((s) => s.setPlacementRotation3);
   const [dragging, setDragging] = useState(false);
+  // When a drag ends near a free port, close the gap and join it.
+  const wasDragging = useRef(false);
+  useEffect(() => {
+    const id = useStore.getState().selected;
+    if (wasDragging.current && !dragging && id) useStore.getState().magnet(id);
+    wasDragging.current = dragging;
+  }, [dragging]);
   const [handPosition, setHandPosition] = useState(new THREE.Vector3(0, 0, 0));
   const setSelected = useStore((s) => s.setSelected);
   const move = useStore((s) => s.move);

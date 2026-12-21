@@ -275,6 +275,13 @@ type Store = {
   setConnectionMode: (enabled: boolean) => void;
   connectionMode: boolean;
   remove: (id: string) => void;
+  /** After a drag: if a free port sits within reach of another free port, close the gap and join them. */
+  magnet: (id: string) => void;
+  /** A copy of a part, offset beside it, selected. */
+  duplicate: (id: string) => void;
+  clipboard: ComponentEntity | null;
+  copy: (id: string) => void;
+  paste: () => void;
   setPressure: (p: number) => void;
   refreshSimulation: () => Promise<void>;
   runSimulation: () => Promise<void>;
@@ -340,6 +347,7 @@ const withReadings = (incoming: ComponentEntity, local?: ComponentEntity) =>
 export const useStore = create<Store>((set, get) => ({
   past: [],
   future: [],
+  clipboard: null,
   undo: () => travel("undo"),
   redo: () => travel("redo"),
   components: initial,
@@ -1098,6 +1106,73 @@ export const useStore = create<Store>((set, get) => ({
       );
     }
   },
+  magnet: (componentId) => {
+    const state = get();
+    const part = state.components.find((c) => c.id === componentId);
+    if (!part) return;
+    const used = new Set(state.connections.flatMap((c) => [
+      `${c.fromComponent}|${c.fromPort}`,
+      `${c.toComponent}|${c.toPort}`,
+    ]));
+    const free = (c: ComponentEntity) =>
+      c.ports.filter((p) => isConnectablePort(c.type, p.id) && !used.has(`${c.id}|${p.id}`));
+    let best: { mine: string; other: ComponentEntity; port: string; gap: THREE.Vector3; d: number } | null = null;
+    for (const mine of free(part)) {
+      const at = portWorld(part, mine);
+      for (const other of state.components) {
+        if (other.id === part.id) continue;
+        for (const port of free(other)) {
+          const target = portWorld(other, port);
+          const d = at.distanceTo(target);
+          // Within reach but not already joined by geometry alone.
+          if (d <= .6 && (!best || d < best.d)) {
+            best = { mine: mine.id, other, port: port.id, gap: target.clone().sub(at), d };
+          }
+        }
+      }
+    }
+    if (!best) return;
+    const position: Vec3 = [
+      part.position[0] + best.gap.x,
+      part.position[1] + best.gap.y,
+      part.position[2] + best.gap.z,
+    ];
+    const moved = { ...part, position };
+    const edge: Connection = {
+      id: id(),
+      fromComponent: best.other.id,
+      fromPort: best.port,
+      toComponent: part.id,
+      toPort: best.mine,
+    };
+    set({
+      components: state.components.map((c) => c.id === part.id ? moved : c),
+      connections: [...state.connections, edge],
+    });
+    const projectId = state.projectId;
+    if (projectId) {
+      void projectApi.updateComponent(projectId, moved)
+        .then(() => projectApi.addConnection(projectId, edge))
+        .then(() => {
+          if (get().running) void get().runSimulation();
+        })
+        .catch((error) => syncError(set, error));
+    }
+  },
+  duplicate: (componentId) => {
+    const source = get().components.find((c) => c.id === componentId);
+    if (source) placeCopy(source);
+  },
+  copy: (componentId) => {
+    const source = get().components.find((c) => c.id === componentId);
+    if (source) set({ clipboard: source });
+  },
+  paste: () => {
+    const source = get().clipboard;
+    if (!source) return;
+    // The next paste lands beside this one.
+    set({ clipboard: placeCopy(source) });
+  },
   remove: (componentId) => {
     set((s) => ({
       components: s.components.filter((c) => c.id !== componentId),
@@ -1201,6 +1276,26 @@ export const useStore = create<Store>((set, get) => ({
   },
 }));
 
+/** Add a copy of a part beside it (clear of its ports, so it does not join by accident) and select it. */
+function placeCopy(source: ComponentEntity) {
+  const copy: ComponentEntity = {
+    ...source,
+    id: id(),
+    position: [source.position[0], source.position[1], source.position[2] + 1.4],
+    revision: undefined,
+    origin: undefined,
+    status: "normal",
+    pressure: 0,
+    flow: 0,
+  };
+  const { components, projectId } = useStore.getState();
+  useStore.setState({ components: [...components, copy], selected: copy.id });
+  if (projectId) {
+    void projectApi.addComponent(projectId, copy).catch((error) => syncError(useStore.setState, error));
+  }
+  return copy;
+}
+
 // ---------- Undo and redo ----------
 // Each edit below is wrapped: the model is diffed before and after, and the
 // difference is what undo reverses (see history.ts). Peers' edits arrive as
@@ -1219,6 +1314,9 @@ const RECORDED = {
   disconnect: "Disconnect",
   remove: "Remove part",
   toggleValve: "Open or close",
+  magnet: "Snap to port",
+  duplicate: "Duplicate",
+  paste: "Paste",
 } as const satisfies Partial<Record<keyof Store, string>>;
 const HISTORY_LIMIT = 100;
 let replaying = false;
