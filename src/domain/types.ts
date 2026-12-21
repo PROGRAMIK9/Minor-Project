@@ -5,6 +5,11 @@ export type ComponentType =
   | "curved-pipe"
   | "valve"
   | "tap"
+  | "tee"
+  | "check-valve"
+  | "flow-meter"
+  | "pressure-gauge"
+  | "cap"
   | "custom";
 export type Status = "normal" | "warning" | "failed" | "repaired";
 export interface StatusReason {

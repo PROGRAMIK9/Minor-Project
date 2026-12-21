@@ -66,6 +66,11 @@ const icons: Record<ComponentType, string> = {
   valve: "◉",
   tap: "⌁",
   tank: "▤",
+  tee: "┳",
+  "check-valve": "▷",
+  "flow-meter": "◎",
+  "pressure-gauge": "◔",
+  cap: "▮",
   custom: "◇",
 };
 
@@ -205,6 +210,7 @@ export default function App() {
     ).catch(() => {});
   }, [initialize]);
   useEffect(() => startPresenceLoop(), []);
+  const capOpenPorts = useStore((s) => s.capOpenPorts);
   const undo = useStore((s) => s.undo);
   const redo = useStore((s) => s.redo);
   const undoLabel = useStore((s) => s.past[s.past.length - 1]?.label);
@@ -595,6 +601,17 @@ export default function App() {
                 }}
               >
                 <Layers3 size={14} /> Align
+              </button>
+              <button
+                className="btn ghost"
+                title="Fit an end cap on every open port, so none can leak"
+                disabled={exploded}
+                onClick={() => {
+                  const n = capOpenPorts();
+                  flash(n ? `Capped ${n} open port${n === 1 ? "" : "s"}` : "No open ports to cap");
+                }}
+              >
+                ▮ Cap open ports
               </button>
             </ToolGroup>
           </div>

@@ -132,3 +132,71 @@ def test_heuristic_and_solver_disagree_on_series_flow(starter):
     """The heuristic's defect the solver fixes: flow should not change along a series run."""
     h = by_id(run_simulation(*starter, 40, solver='heuristic'))
     assert h['valve-main']['flow'] != h['pipe-upper']['flow']
+
+
+def _tee_rig(branch='tap'):
+    """Tank -> tee at the origin; a tap on the run outlet and a tap (or gauge) on the branch."""
+    from math import pi
+
+    from conftest import component, port
+    parts = [
+        component('tank', 'tank', (-1.04, -.25, 0), [port('inlet', .59, .25)], max_pressure=200),
+        component('tee', 'tee', (0, 0, 0), [port('inlet', -.45), port('outlet', .45), port('branch', 0, 0, -.45)]),
+        component('tap-a', 'tap', (.95, 0, 0), [port('inlet', -.5), port('outlet', .34, 0, .23)], max_pressure=120),
+    ]
+    edges = [
+        {'from_component': 'tank', 'from_port': 'inlet', 'to_component': 'tee', 'to_port': 'inlet'},
+        {'from_component': 'tee', 'from_port': 'outlet', 'to_component': 'tap-a', 'to_port': 'inlet'},
+    ]
+    if branch == 'tap':
+        parts.append(component('tap-b', 'tap', (0, 0, -.95), [port('inlet', -.5), port('outlet', .34, 0, .23)],
+                               rotation3=(0, pi / 2, 0), max_pressure=120))
+        edges.append({'from_component': 'tee', 'from_port': 'branch', 'to_component': 'tap-b', 'to_port': 'inlet'})
+    elif branch == 'gauge':
+        parts.append(component('gauge', 'pressure-gauge', (0, 0, -.75), [port('inlet', -.3)],
+                               rotation3=(0, pi / 2, 0), max_pressure=200))
+        edges.append({'from_component': 'tee', 'from_port': 'branch', 'to_component': 'gauge', 'to_port': 'inlet'})
+    return parts, edges
+
+
+def test_a_tee_splits_flow_and_conserves_mass():
+    result = run_simulation(*_tee_rig('tap'), 40)
+    parts = by_id(result)
+    a, b = parts['tap-a']['flow'], parts['tap-b']['flow']
+    assert a > 0 and b > 0
+    # The branch costs more (K 2.0 against 0.9), but a faucet's own restriction dominates.
+    assert b < a and b == pytest.approx(a, rel=.02)
+    assert parts['tank']['flow'] == pytest.approx(a + b, rel=1e-6)
+    assert parts['tee']['flow'] == pytest.approx(a + b, rel=1e-6)
+    assert result['hydraulics']['mass_balance_residual'] < 1e-6
+    assert [l['kind'] for l in result['leaks']] == ['outlet', 'outlet']
+
+
+def test_a_gauge_reads_pressure_and_never_leaks():
+    result = run_simulation(*_tee_rig('gauge'), 40)
+    parts = by_id(result)
+    assert parts['gauge']['pressure'] == pytest.approx(parts['tee']['pressure'], abs=.05)
+    assert parts['gauge']['pressure'] > 35
+    assert [l['kind'] for l in result['leaks']] == ['outlet']
+
+
+def test_a_check_valve_blocks_reverse_flow():
+    from math import pi
+
+    from conftest import component, port
+
+    def rig(rotation):
+        parts = [
+            component('tank', 'tank', (-.99, -.25, 0), [port('inlet', .59, .25)], max_pressure=200),
+            component('cv', 'check-valve', (0, 0, 0), [port('inlet', -.4), port('outlet', .4)], rotation3=(0, rotation, 0)),
+            component('tap', 'tap', (.9, 0, 0), [port('inlet', -.5), port('outlet', .34, 0, .23)], max_pressure=120),
+        ]
+        near, far = ('inlet', 'outlet') if rotation == 0 else ('outlet', 'inlet')
+        edges = [
+            {'from_component': 'tank', 'from_port': 'inlet', 'to_component': 'cv', 'to_port': near},
+            {'from_component': 'cv', 'from_port': far, 'to_component': 'tap', 'to_port': 'inlet'},
+        ]
+        return by_id(run_simulation(parts, edges, 40))['tap']['flow']
+
+    assert rig(0) > 0
+    assert rig(pi) == pytest.approx(0, abs=1e-6)

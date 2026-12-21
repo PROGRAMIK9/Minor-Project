@@ -312,6 +312,136 @@ function ComponentMesh(
           </mesh>
         </group>
       )}
+      {c.type === "tee" && (
+        <group scale={[1, bore, bore]}>
+          <mesh castShadow rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[.15, .15, .9, seg(20), 1, true]} />
+            <meshStandardMaterial {...surface} side={THREE.DoubleSide} />
+            {outline}
+          </mesh>
+          <mesh castShadow position={[0, 0, -.225]} rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[.15, .15, .45, seg(20), 1, true]} />
+            <meshStandardMaterial {...surface} side={THREE.DoubleSide} />
+          </mesh>
+          {/* Collars ring each end: a torus's axis is Z, so the run's turn about Y. */}
+          {([[-.45, 0, 0, Math.PI / 2], [.45, 0, 0, Math.PI / 2], [0, 0, -.45, 0]] as const).map(
+            ([x, y, z, ry], i) => (
+              <mesh key={i} position={[x, y, z]} rotation={[0, ry, 0]}>
+                <torusGeometry args={[.15, .035, 6, seg(20)]} />
+                <meshStandardMaterial color="#c1cecc" metalness={.8} roughness={.3} />
+              </mesh>
+            ),
+          )}
+          {showWater && (
+            <>
+              <group rotation={[0, 0, Math.PI / 2]}>
+                <WaterCore length={.86} speed={waterSpeed} radius={.1} low={low} />
+              </group>
+              <group position={[0, 0, -.225]} rotation={[Math.PI / 2, 0, 0]}>
+                <WaterCore length={.43} speed={Math.abs(waterSpeed)} radius={.1} low={low} />
+              </group>
+            </>
+          )}
+        </group>
+      )}
+      {(c.type === "check-valve" || c.type === "flow-meter") && (
+        <group scale={[1, bore, bore]}>
+          <mesh castShadow rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[.14, .14, c.type === "check-valve" ? .8 : .84, seg(18)]} />
+            <meshStandardMaterial {...surface} />
+            {outline}
+          </mesh>
+          {c.type === "check-valve"
+            ? (
+              <>
+                <mesh position={[0, .12, 0]} castShadow>
+                  <sphereGeometry args={[.13, seg(16), seg(10), 0, Math.PI * 2, 0, Math.PI / 2]} />
+                  <meshStandardMaterial {...surface} />
+                </mesh>
+                {/* The arrow cast on the body: the only way water may pass. */}
+                <mesh position={[.05, .02, .142]} rotation={[0, 0, -Math.PI / 2]}>
+                  <coneGeometry args={[.05, .12, 3]} />
+                  <meshStandardMaterial color="#1b2224" />
+                </mesh>
+                <mesh position={[-.07, .02, .142]} rotation={[0, 0, Math.PI / 2]}>
+                  <boxGeometry args={[.025, .16, .01]} />
+                  <meshStandardMaterial color="#1b2224" />
+                </mesh>
+              </>
+            )
+            : (
+              <>
+                <mesh position={[0, .2, 0]} castShadow>
+                  <boxGeometry args={[.3, .14, .22]} />
+                  <meshStandardMaterial color="#20282b" roughness={.6} />
+                </mesh>
+                <mesh position={[0, .2, .111]}>
+                  <planeGeometry args={[.24, .09]} />
+                  <meshBasicMaterial color="#9be7c4" toneMapped={false} />
+                </mesh>
+              </>
+            )}
+          {showWater && (
+            <group rotation={[0, 0, Math.PI / 2]}>
+              <WaterCore length={.78} speed={waterSpeed} radius={.1} low={low} />
+            </group>
+          )}
+        </group>
+      )}
+      {c.type === "pressure-gauge" && (
+        <group>
+          <mesh position={[-.17, 0, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
+            <cylinderGeometry args={[.05, .05, .26, seg(10)]} />
+            <meshStandardMaterial {...surface} />
+            {outline}
+          </mesh>
+          <mesh position={[0, .2, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <cylinderGeometry args={[.24, .24, .09, seg(28)]} />
+            <meshStandardMaterial {...surface} />
+          </mesh>
+          <mesh position={[0, .2, .047]}>
+            <circleGeometry args={[.205, seg(28)]} />
+            <meshStandardMaterial color="#f7f5ee" roughness={.5} />
+          </mesh>
+          {/* The needle sweeps 270 degrees over the gauge's range. */}
+          <group
+            position={[0, .2, .052]}
+            rotation={[0, 0, Math.PI * .75 - Math.min(1, Math.max(0, c.pressure / Math.max(1, c.maxPressure))) * Math.PI * 1.5]}
+          >
+            <mesh position={[0, .08, 0]}>
+              <boxGeometry args={[.012, .16, .004]} />
+              <meshBasicMaterial color="#d4332b" />
+            </mesh>
+          </group>
+          <mesh position={[0, -.02, 0]}>
+            <cylinderGeometry args={[.05, .05, .2, seg(10)]} />
+            <meshStandardMaterial {...surface} />
+          </mesh>
+        </group>
+      )}
+      {c.type === "cap" && (
+        <group scale={[1, bore, bore]}>
+          <mesh castShadow rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[.17, .17, .2, seg(18)]} />
+            <meshStandardMaterial {...surface} />
+            {outline}
+          </mesh>
+          <mesh position={[.1, 0, 0]} rotation={[0, 0, -Math.PI / 2]} scale={[1, .45, 1]}>
+            <sphereGeometry args={[.17, seg(18), seg(8), 0, Math.PI * 2, 0, Math.PI / 2]} />
+            <meshStandardMaterial {...surface} />
+          </mesh>
+        </group>
+      )}
+      {!ghost && running && (c.type === "pressure-gauge" || c.type === "flow-meter") && (
+        <Html zIndexRange={[4, 0]} center position={[0, c.type === "pressure-gauge" ? .58 : .48, 0]}
+          distanceFactor={9} style={{ pointerEvents: "none" }}>
+          <span className="instrument-readout">
+            {c.type === "pressure-gauge"
+              ? `${c.pressure.toFixed(1)} psi`
+              : `${c.flow.toFixed(2)} L/min`}
+          </span>
+        </Html>
+      )}
       {!ghost && selected && !exploding && (
         <Html zIndexRange={[4, 0]}
           center
@@ -1220,6 +1350,11 @@ function StaticNetwork() {
     "curved-pipe": "ELBOW",
     valve: "VALVE",
     tap: "TAP",
+    tee: "TEE",
+    "check-valve": "CHECK",
+    "flow-meter": "METER",
+    "pressure-gauge": "GAUGE",
+    cap: "CAP",
     custom: "CUSTOM",
   };
   const colors: Record<ComponentEntity["type"], string> = {
@@ -1228,6 +1363,11 @@ function StaticNetwork() {
     "curved-pipe": "#97a9a9",
     valve: "#dcae61",
     tap: "#65c9d4",
+    tee: "#97a9a9",
+    "check-valve": "#dcae61",
+    "flow-meter": "#dcae61",
+    "pressure-gauge": "#dcae61",
+    cap: "#97a9a9",
     custom: "#a991cf",
   };
   const centerX = point(0, 0).x, centerY = point(0, 0).y;

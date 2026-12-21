@@ -77,6 +77,7 @@ def _heuristic_state(components: list[dict], connections: list[dict], source_pre
         for port in component.get('ports', []):
             if (component['id'], port.get('id')) not in used_ports:
                 if component['type'] == 'tap' and port.get('id') == 'outlet': continue
+                if component['type'] in ('pressure-gauge', 'cap'): continue
                 leaks.append({'component_id': component['id'], 'port_id': port.get('id'), 'position': port_world_position(component, port), 'pressure': component_pressure, 'kind': 'leak'})
     return {'parts': parts, 'discharges': leaks, 'summary': {'solver': 'heuristic'}}
 

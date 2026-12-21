@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from .. import catalog
 
 G = 9.81
+SEALED = {'pressure-gauge', 'cap'}
 PSI_TO_M = 0.70307  # metres of water per psi
 REFERENCE_DIAMETER = .025
 
@@ -86,6 +87,7 @@ class Link:
     roughness: float
     minor_loss: float
     closed: bool = False
+    check: bool = False  # a check valve: flow only from start to end
 
 
 @dataclass
@@ -199,6 +201,24 @@ def build(components: list[dict], connections: list[dict], source_pressure: floa
                 net.links.append(Link(f"l:{c['id']}:{port.get('id')}", c['id'], reservoir, node, .1, bore,
                                       roughness, float(props.get('minorLoss', .5))))
             continue
+        if c['type'] == 'tee' and len(ports) == 3:
+            # A centre junction and three stubs: line flow crosses two run stubs
+            # (K = 0.9 in all), branch flow a run stub and the branch stub (K = 2.0).
+            line_k = float(props.get('minorLoss', .9))
+            branch_k = float(props.get('branchLoss', 2.0))
+            centre = f"t:{c['id']}"
+            nodes = [net.port_node[(c['id'], port.get('id'))] for port in ports]
+            if not any(n in live for n in nodes):
+                continue
+            net.nodes[centre] = float(c.get('position', [0, 0, 0])[1])
+            for port, node in zip(ports, nodes):
+                if node not in live:
+                    continue
+                k = branch_k - line_k / 2 if port.get('id') == 'branch' else line_k / 2
+                net.links.append(Link(f"l:{c['id']}:{port.get('id')}", c['id'], node, centre,
+                                      max(.05, _port_distance(c, port, {'position': [0, 0, 0]})),
+                                      bore, roughness, k))
+            continue
         if len(ports) < 2:
             continue
         start = net.port_node[(c['id'], ports[0].get('id'))]
@@ -215,7 +235,8 @@ def build(components: list[dict], connections: list[dict], source_pressure: floa
             # A tap feeding further pipework acts as an inline valve.
             closed = not c.get('open', True) or float(c.get('opening', 1)) <= 1e-3
         if start in live and end in live:
-            net.links.append(Link(f"l:{c['id']}", c['id'], start, end, _length(c, ports), bore, roughness, k, closed))
+            net.links.append(Link(f"l:{c['id']}", c['id'], start, end, _length(c, ports), bore, roughness, k, closed,
+                                  check=c['type'] == 'check-valve'))
         if tap_discharges and c.get('open', True) and end in live:
             net.emitters[end] = net.emitters.get(end, 0) + tap_emitter_coefficient(c.get('opening', 1))
             net.open_ports.append((c['id'], ports[1].get('id'), 'outlet'))
@@ -230,6 +251,8 @@ def build(components: list[dict], connections: list[dict], source_pressure: floa
                 continue
             if c['type'] == 'tap' and i == 1:
                 continue  # the tap's own outlet, handled above
+            if c['type'] in SEALED:
+                continue  # a gauge or cap closes its own port
             if c['type'] in ('valve', 'tap') and not passes(c) and i > 0:
                 continue  # the dry side of a shut valve
             net.emitters[node] = net.emitters.get(node, 0) + orifice_emitter_coefficient(inner_diameter(material, c.get('diameter')))

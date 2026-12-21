@@ -158,6 +158,155 @@
       }
     },
     {
+      "type": "tee",
+      "name": "Equal Tee",
+      "category": "Fitting",
+      "model": "tee",
+      "ports": [
+        {
+          "id": "inlet",
+          "position": [
+            -0.45,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "outlet",
+          "position": [
+            0.45,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "branch",
+          "position": [
+            0,
+            0,
+            -0.45
+          ]
+        }
+      ],
+      "properties": {
+        "material": "PVC",
+        "maxPressure": 70,
+        "diameter": 0.25,
+        "description": "Splits one line into two, or joins two into one.",
+        "pressureLoss": 2,
+        "minorLoss": 0.9,
+        "branchLoss": 2.0
+      }
+    },
+    {
+      "type": "check-valve",
+      "name": "Check Valve",
+      "category": "Valve",
+      "model": "check-valve",
+      "ports": [
+        {
+          "id": "inlet",
+          "position": [
+            -0.4,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "outlet",
+          "position": [
+            0.4,
+            0,
+            0
+          ]
+        }
+      ],
+      "properties": {
+        "material": "Brass",
+        "maxPressure": 150,
+        "description": "Lets water through from inlet to outlet only; stops backflow.",
+        "pressureLoss": 2,
+        "minorLoss": 2.0
+      }
+    },
+    {
+      "type": "flow-meter",
+      "name": "Flow Meter",
+      "category": "Instrument",
+      "model": "flow-meter",
+      "ports": [
+        {
+          "id": "inlet",
+          "position": [
+            -0.42,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "outlet",
+          "position": [
+            0.42,
+            0,
+            0
+          ]
+        }
+      ],
+      "properties": {
+        "material": "Brass",
+        "maxPressure": 150,
+        "description": "Reads the flow through the line. Its reading will come from a sensor once one is connected.",
+        "pressureLoss": 0.5,
+        "minorLoss": 0.5
+      }
+    },
+    {
+      "type": "pressure-gauge",
+      "name": "Pressure Gauge",
+      "category": "Instrument",
+      "model": "pressure-gauge",
+      "ports": [
+        {
+          "id": "inlet",
+          "position": [
+            -0.3,
+            0,
+            0
+          ]
+        }
+      ],
+      "properties": {
+        "material": "Brass",
+        "maxPressure": 200,
+        "description": "Reads the pressure where it is fitted. Sealed: it does not leak when left unconnected.",
+        "pressureLoss": 0,
+        "minorLoss": 0
+      }
+    },
+    {
+      "type": "cap",
+      "name": "End Cap",
+      "category": "Fitting",
+      "model": "cap",
+      "ports": [
+        {
+          "id": "inlet",
+          "position": [
+            -0.12,
+            0,
+            0
+          ]
+        }
+      ],
+      "properties": {
+        "material": "PVC",
+        "maxPressure": 70,
+        "description": "Seals an open pipe end.",
+        "pressureLoss": 0,
+        "minorLoss": 0
+      }
+    },
+    {
       "type": "custom",
       "name": "Custom object",
       "category": "Custom",
@@ -380,5 +529,9 @@
     "leakDischargeCoefficient": 0.62,
     "velocityLimit": 2.4,
     "unitLength": 1.0
-  }
+  },
+  "sealedTypes": [
+    "pressure-gauge",
+    "cap"
+  ]
 }

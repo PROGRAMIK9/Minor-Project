@@ -1293,3 +1293,15 @@ textarea.input { height: auto; padding: var(--sp-2); resize: vertical; }
 .hover-tag span.on em { background: var(--tag); padding: 0 3px; }
 .hover-tag .reason { white-space: normal; max-width: 220px; margin-top: 3px; padding-left: 6px; border-left: 3px solid var(--warn); color: var(--warn); }
 .hover-tag .reason.failed { border-color: var(--sale); color: var(--sale); }
+
+/* Live readings on instruments: the display a gauge or meter would show. */
+.instrument-readout {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 2px;
+  background: #101617;
+  color: #9be7c4;
+  font: 600 11px var(--font-mono);
+  letter-spacing: .03em;
+  white-space: nowrap;
+}

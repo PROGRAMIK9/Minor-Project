@@ -53,7 +53,7 @@ def to_wntr(net: Network, names: dict[str, str] | None = None):
         # WNTR stores Darcy-Weisbach roughness in metres (EPANET's mm in SI).
         wn.add_pipe(names[link.name], names[link.start], names[link.end], length=link.length,
                     diameter=link.diameter, roughness=link.roughness, minor_loss=link.minor_loss,
-                    initial_status='CLOSED' if link.closed else 'OPEN')
+                    initial_status='CLOSED' if link.closed else 'OPEN', check_valve=link.check)
     return wn
 
 

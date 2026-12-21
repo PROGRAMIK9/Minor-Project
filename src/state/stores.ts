@@ -11,6 +11,7 @@ import type {
 import {
   depthFromSource,
   isConnectablePort,
+  portDirection,
   repairTapOutlets,
   worldPort as portWorld,
   realignFrom,
@@ -277,6 +278,8 @@ type Store = {
   remove: (id: string) => void;
   /** After a drag: if a free port sits within reach of another free port, close the gap and join them. */
   magnet: (id: string) => void;
+  /** Fit an end cap on every open port; returns how many were capped. */
+  capOpenPorts: () => number;
   /** A copy of a part, offset beside it, selected. */
   duplicate: (id: string) => void;
   clipboard: ComponentEntity | null;
@@ -1159,6 +1162,68 @@ export const useStore = create<Store>((set, get) => ({
         .catch((error) => syncError(set, error));
     }
   },
+  capOpenPorts: () => {
+    const state = get();
+    const def = catalog.find((c) => c.type === "cap");
+    if (!def) return 0;
+    const used = new Set(state.connections.flatMap((c) => [
+      `${c.fromComponent}|${c.fromPort}`,
+      `${c.toComponent}|${c.toPort}`,
+    ]));
+    const caps: ComponentEntity[] = [];
+    const edges: Connection[] = [];
+    const reach = Math.abs(def.ports[0].position[0]);
+    for (const c of state.components) {
+      if (c.type === "cap" || c.type === "pressure-gauge") continue;
+      for (const port of c.ports) {
+        if (!isConnectablePort(c.type, port.id) || used.has(`${c.id}|${port.id}`)) continue;
+        const at = portWorld(c, port);
+        const out = portDirection(c.type, port).applyEuler(
+          new THREE.Euler(...(c.rotation3 ?? [0, c.rotation, 0])),
+        ).normalize();
+        // The cap's port faces -x, so turn its +x to point out of the open port.
+        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), out);
+        const e = new THREE.Euler().setFromQuaternion(q);
+        const centre = at.clone().add(out.clone().multiplyScalar(reach));
+        const cap: ComponentEntity = {
+          id: id(),
+          type: "cap",
+          name: def.name,
+          position: [centre.x, centre.y, centre.z],
+          rotation: e.y,
+          rotation3: [e.x, e.y, e.z],
+          material: c.material,
+          diameter: c.diameter,
+          length: .24,
+          maxPressure: Number(def.properties.maxPressure),
+          pressureLoss: 0,
+          flowResistance: 1,
+          open: true,
+          opening: 1,
+          ports: def.ports,
+          status: "normal",
+          pressure: 0,
+          flow: 0,
+          fluid: c.fluid,
+          ageDays: 0,
+        };
+        caps.push(cap);
+        edges.push({ id: id(), fromComponent: c.id, fromPort: port.id, toComponent: cap.id, toPort: def.ports[0].id });
+      }
+    }
+    if (!caps.length) return 0;
+    set({ components: [...state.components, ...caps], connections: [...state.connections, ...edges] });
+    const projectId = state.projectId;
+    if (projectId) {
+      void caps.reduce(
+        (chain, cap, i) => chain.then(() => projectApi.addComponent(projectId, cap)).then(() => projectApi.addConnection(projectId, edges[i])),
+        Promise.resolve() as Promise<unknown>,
+      ).then(() => {
+        if (get().running) void get().runSimulation();
+      }).catch((error) => syncError(set, error));
+    }
+    return caps.length;
+  },
   duplicate: (componentId) => {
     const source = get().components.find((c) => c.id === componentId);
     if (source) placeCopy(source);
@@ -1315,6 +1380,7 @@ const RECORDED = {
   remove: "Remove part",
   toggleValve: "Open or close",
   magnet: "Snap to port",
+  capOpenPorts: "Cap open ports",
   duplicate: "Duplicate",
   paste: "Paste",
 } as const satisfies Partial<Record<keyof Store, string>>;
@@ -1327,20 +1393,21 @@ const snapshot = () => {
 };
 
 for (const [name, label] of Object.entries(RECORDED) as [keyof typeof RECORDED, string][]) {
-  const original = useStore.getState()[name] as (...args: unknown[]) => void;
+  const original = useStore.getState()[name] as (...args: unknown[]) => unknown;
   useStore.setState({
     [name]: (...args: unknown[]) => {
       if (replaying) return original(...args);
       const before = snapshot();
-      original(...args);
+      const result = original(...args);
       const entry = diff(label, before, snapshot());
-      if (!entry) return;
+      if (!entry) return result;
       const past = useStore.getState().past;
       const merged = coalesce(past[past.length - 1], entry);
       useStore.setState({
         past: merged ? [...past.slice(0, -1), merged] : [...past, entry].slice(-HISTORY_LIMIT),
         future: [],
       });
+      return result;
     },
   } as Partial<Store>);
 }

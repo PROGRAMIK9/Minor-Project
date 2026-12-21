@@ -7,6 +7,13 @@ from .model import G, PSI_TO_M, build
 from .solve import solve, to_psi, velocity
 
 LPM = 60000  # m3/s -> L/min
+# EPANET keeps a tiny conductance in shut links (check valves, closed pipes);
+# flows below this are numerical, not water.
+NOISE = 1e-7  # m3/s, about 0.006 L/min
+
+
+def clean(q: float) -> float:
+    return 0.0 if abs(q) < NOISE else q
 
 
 def simulate_hydraulics(components: list[dict], connections: list[dict], source_pressure: float) -> dict:
@@ -19,7 +26,10 @@ def simulate_hydraulics(components: list[dict], connections: list[dict], source_
 
     net = build(components, connections, source_pressure)
     sol = solve(net)
-    links = {l.component_id: l for l in net.links if l.start not in net.reservoirs}
+    links: dict[str, list] = {}
+    for l in net.links:
+        if l.start not in net.reservoirs:
+            links.setdefault(l.component_id, []).append(l)
     tank_links: dict[str, list] = {}
     for l in net.links:
         if l.start in net.reservoirs:
@@ -39,13 +49,22 @@ def simulate_hydraulics(components: list[dict], connections: list[dict], source_
             parts[cid] = result
             continue
         if c['type'] == 'tank':
-            q = sum(sol.flow.get(l.name, 0.0) for l in tank_links.get(cid, []))
+            q = clean(sum(sol.flow.get(l.name, 0.0) for l in tank_links.get(cid, [])))
             bore = tank_links[cid][0].diameter if tank_links.get(cid) else .025
             result.update(pressure=max(0.0, float(source_pressure)), flow=abs(q) * LPM,
                           velocity=velocity(q, bore), direction=1 if q > 1e-9 else 0)
-        elif cid in links and not links[cid].closed:
-            link = links[cid]
-            q = sol.flow.get(link.name, 0.0)
+        elif cid in links and len(links[cid]) > 1:
+            # A tee: report the largest stub flow and the pressure at its centre.
+            stubs = links[cid]
+            flows = [clean(sol.flow.get(l.name, 0.0)) for l in stubs]
+            biggest = max(range(len(stubs)), key=lambda i: abs(flows[i]))
+            heads = [sol.head.get(n, 0.0) for l in stubs for n in (l.start, l.end)]
+            result.update(pressure=node_pressure(stubs[0].end), flow=abs(flows[biggest]) * LPM,
+                          velocity=velocity(flows[biggest], stubs[biggest].diameter),
+                          headloss=to_psi(max(heads) - min(heads)) if heads else 0.0)
+        elif cid in links and not links[cid][0].closed:
+            link = links[cid][0]
+            q = clean(sol.flow.get(link.name, 0.0))
             upstream = link.start if q >= 0 else link.end
             result.update(pressure=node_pressure(upstream), flow=abs(q) * LPM,
                           velocity=velocity(q, link.diameter),
@@ -57,7 +76,7 @@ def simulate_hydraulics(components: list[dict], connections: list[dict], source_
         if c['type'] == 'tap':
             outlet = net.port_node.get((cid, c['ports'][1].get('id'))) if len(c.get('ports', [])) > 1 else None
             if outlet in sol.emitter_flow:
-                result['flow'] = max(0.0, sol.emitter_flow[outlet]) * LPM
+                result['flow'] = max(0.0, clean(sol.emitter_flow[outlet])) * LPM
         parts[cid] = result
 
     by_id = {c['id']: c for c in components}
@@ -66,7 +85,7 @@ def simulate_hydraulics(components: list[dict], connections: list[dict], source_
         node = net.port_node[(cid, port_id)]
         q = sol.emitter_flow.get(node, 0.0)
         p_m = sol.pressure.get(node, 0.0)
-        if q <= 1e-7 or p_m <= .01:
+        if q <= NOISE or p_m <= .01:
             continue
         port = next(p for p in by_id[cid]['ports'] if p.get('id') == port_id)
         discharges.append({
