@@ -5,8 +5,12 @@ document**: a folder under `docs/` with its own version history.
 
 | Folder | Document |
 | --- | --- |
-| `pipelab/` | **PipeLab: A Multi-Client Web3D Digital Twin for Fluid Networks**. The web twin only, with no XR. IEEE conference target (`PipeLab.tex`) |
-| `spatialtwin-xr/` | **SpatialTwin-XR: One Consistent Digital Twin of Fluid Assemblies Across Web, Sensor, and Extended-Reality Clients**. The full system, including the XR assembly guide and user study. IEEE Access target (`SpatialTwin-XR.tex`). [`EXTENSION.md`](spatialtwin-xr/EXTENSION.md) tracks what's new relative to PipeLab |
+| `pipelab/` | **Toward a Digital Twin of Plumbing Assemblies: Consistent Multi-Client Web3D Editing with an EPANET-Backed Solver**. IEEE conference (`PipeLab.tex`) |
+| `spatialtwin-xr/` | **SpatialTwin-XR: One Consistent Digital Twin of Fluid Assemblies Across Web, Sensor, and Extended-Reality Clients**. IEEE Access (`SpatialTwin-XR.tex`) |
+| `leak-detection/` | **Residual-Based Leak Detection on a Low-Cost Digital Twin of Plumbing Assemblies with Emulated IoT Sensors**. Elsevier, *Internet of Things* (`LeakDetection.tex`) |
+| `book-chapter/` | **Digital Twins of Plumbing Assemblies Across Web, IoT, and Extended Reality: Design Principles and Lessons from PipeLab**. Springer edited volume (`BookChapter.tex`) |
+
+[`PUBLICATIONS.md`](PUBLICATIONS.md) says which document owns which result, so nothing is published twice. It also gives the order of submission and each venue's checklist.
 
 Before the split these were `paper/` and `journal/`. Their earlier versions keep the tags `paper/v*` and `journal/v*`.
 

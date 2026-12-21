@@ -47,6 +47,8 @@ jobs:
         include:
           - { doc: pipelab, main: PipeLab }
           - { doc: spatialtwin-xr, main: SpatialTwin-XR }
+          - { doc: leak-detection, main: LeakDetection }
+          - { doc: book-chapter, main: BookChapter }
     steps:
       - uses: actions/checkout@v4
       - name: Numbers match simulation/results

@@ -1,7 +1,6 @@
 # Simulation and benchmark harness
 
-The scripts behind every number in the PipeLab and SpatialTwin-XR papers
-([`docs/pipelab`](../docs/pipelab) and [`docs/spatialtwin-xr`](../docs/spatialtwin-xr)). Each experiment writes CSV files to a results
+The scripts behind every number in the papers under [`docs/`](../docs/PUBLICATIONS.md). Each experiment writes CSV files to a results
 folder. `to_pgfplots.py` then copies those values into the generated data block
 of the paper, so the text and figures cannot drift from the data.
 
