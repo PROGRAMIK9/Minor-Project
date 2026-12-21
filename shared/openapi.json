@@ -1561,6 +1561,62 @@
         "summary": "List Events"
       }
     },
+    "/projects/{project_id}/export.inp": {
+      "get": {
+        "description": "The project as an EPANET 2.2 input file (SI units, Darcy-Weisbach), so its results can be checked in EPANET.",
+        "operationId": "export_epanet_projects__project_id__export_inp_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source_pressure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Pressure"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Epanet"
+      }
+    },
     "/projects/{project_id}/reset": {
       "post": {
         "description": "Replace the whole network in one transaction, so an interrupted reset cannot leave it half built.",

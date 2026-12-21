@@ -6,7 +6,7 @@ from urllib.parse import unquote
 from starlette.concurrency import run_in_threadpool
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy.orm import Session
 
 from . import models
@@ -320,6 +320,20 @@ async def simulate_project(project_id: str, payload: SimulationRequest, db: Sess
                                            'leaks': result['leaks']}))
     commit_and_publish(db, p, 'simulation_completed', result, origin)
     return result
+
+
+@app.get('/projects/{project_id}/export.inp', response_class=PlainTextResponse,
+         responses={200: {'content': {'text/plain': {}}}})
+async def export_epanet(project_id: str, source_pressure: float | None = None, db: Session = Depends(db_session)):
+    """The project as an EPANET 2.2 input file (SI units, Darcy-Weisbach), so its results can be checked in EPANET."""
+    from .hydraulics import export_inp
+
+    p = get_project_or_404(db, project_id)
+    pressure = p.source_pressure if source_pressure is None else source_pressure
+    text = await run_in_threadpool(export_inp, [as_component(c) for c in p.components],
+                                   [as_connection(c) for c in p.connections], pressure, p.name)
+    slug = ''.join(ch if ch.isalnum() else '-' for ch in p.name.lower()).strip('-') or 'network'
+    return PlainTextResponse(text, headers={'Content-Disposition': f'attachment; filename="{slug}.inp"'})
 
 
 @app.post('/projects/{project_id}/reset')

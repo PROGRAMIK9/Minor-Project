@@ -105,4 +105,11 @@ def simulate_hydraulics(components: list[dict], connections: list[dict], source_
     return {'parts': parts, 'discharges': discharges, 'summary': summary}
 
 
-__all__ = ['simulate_hydraulics', 'PSI_TO_M']
+def export_inp(components: list[dict], connections: list[dict], source_pressure: float, title: str) -> str:
+    """The network that /simulate solves, as an EPANET input file anyone can open in EPANET itself."""
+    from .solve import to_inp
+
+    return to_inp(build(components, connections, source_pressure), title)
+
+
+__all__ = ['simulate_hydraulics', 'export_inp', 'PSI_TO_M']

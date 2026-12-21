@@ -115,3 +115,29 @@ def to_psi(metres: float) -> float:
 
 def velocity(flow: float, diameter: float) -> float:
     return abs(flow) / (math.pi * diameter ** 2 / 4)
+
+
+def to_inp(net: Network, title: str = 'PipeLab network') -> str:
+    """The network as an EPANET 2.2 input file, exactly as solved (dry emitters already dropped).
+
+    Ids are the short EPANET names; each is mapped back to the part and port it
+    stands for in the [TAGS] section, so the file can be read against the scene.
+    """
+    import wntr
+
+    if net.links and net.reservoirs:
+        solve(net)
+    names = short_names(net)
+    wn = to_wntr(net, names)
+    wn.name = title
+    for name, short in names.items():
+        # Tags carry the original id (EPANET tags are one word, so no spaces).
+        tag = name.replace(' ', '_')[:31]
+        if short in wn.node_name_list:
+            wn.get_node(short).tag = tag
+        elif short in wn.link_name_list:
+            wn.get_link(short).tag = tag
+    with tempfile.TemporaryDirectory(prefix='pipelab-inp-') as tmp:
+        path = Path(tmp) / 'network.inp'
+        wntr.network.write_inpfile(wn, str(path), units='LPS', version=2.2)
+        return path.read_text()
