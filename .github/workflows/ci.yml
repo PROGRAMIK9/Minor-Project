@@ -39,6 +39,8 @@ jobs:
         run: python scripts/export_openapi.py --check
       - name: Simulator smoke benchmark (E1, E2)
         run: python simulation/bench_simulator.py backend "$RUNNER_TEMP/sim"
+      - name: Solver validation (E8)
+        run: python simulation/bench_solver.py backend "$RUNNER_TEMP/sim"
 
   papers:
     runs-on: ubuntu-latest

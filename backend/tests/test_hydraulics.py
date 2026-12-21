@@ -26,12 +26,16 @@ def test_single_pipe_matches_darcy_weisbach_by_hand():
                   links=[Link('P', 'pipe', 'R', 'J', length, d, eps, k)], emitters={'J': c})
     sol = solve(net)
     area = math.pi * d * d / 4
-    q = .001
-    for _ in range(200):
+
+    def loss(q):
         v = q / area
-        f = swamee_jain(v * d / 1.0e-6, eps / d)
-        hf = (f * length / d + k) * v * v / (2 * G)
-        q = c * math.sqrt(max(0.0, head - hf))
+        return (swamee_jain(v * d / 1.0e-6, eps / d) * length / d + k) * v * v / (2 * G)
+
+    lo, hi = 1e-9, c * math.sqrt(head)
+    for _ in range(200):  # bisection: C sqrt(H - h_f(Q)) - Q falls with Q
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if c * math.sqrt(max(0.0, head - loss(mid))) > mid else (lo, mid)
+    q = (lo + hi) / 2
     assert sol.flow['P'] == pytest.approx(q, rel=.01)
     assert sol.pressure['J'] == pytest.approx((q / c) ** 2, rel=.02)
 
