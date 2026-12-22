@@ -61,6 +61,8 @@ class SimulationRequest(BaseModel):
     source_pressure: float = Field(40, ge=0, le=300)
     # 'epanet' solves the network; 'heuristic' is the original propagation, kept for comparison.
     solver: Literal['epanet', 'heuristic'] | None = None
+    # What the network carries; defaults to the source tank's fluid.
+    fluid: str | None = Field(None, max_length=40)
 
 class ResetRequest(BaseModel):
     """Replacement network applied atomically by a project reset; empty clears the project."""

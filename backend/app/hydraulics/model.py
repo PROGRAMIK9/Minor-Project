@@ -40,6 +40,21 @@ def wall_thickness(material: str, diameter: float | None) -> float:
     return float(size_for(diameter)['wall'][family])
 
 
+def relative_density(fluid: dict) -> float:
+    """Fresh water over this liquid's density: how many more metres of head a psi buys. 1 for gas (unused)."""
+    if fluid.get('phase') == 'gas':
+        return 1.0
+    water = catalog.fluid('Fresh water')['density']
+    return float(water) / float(fluid['density'])
+
+
+def relative_viscosity(fluid: dict) -> float:
+    """Kinematic viscosity over fresh water's, as EPANET's VISCOSITY option takes it."""
+    water = catalog.fluid('Fresh water')
+    nu = float(fluid['viscosity']) / float(fluid['density'])
+    return nu / (float(water['viscosity']) / float(water['density']))
+
+
 def constants() -> dict:
     return catalog.load()['hydraulics']
 
@@ -101,6 +116,17 @@ class Network:
     open_ports: list[tuple[str, str, str]] = field(default_factory=list)  # (component, port, kind)
     reachable: set[str] = field(default_factory=set)               # components connected to a source
     component_nodes: dict[str, list[str]] = field(default_factory=dict)
+    fluid: dict = field(default_factory=lambda: catalog.fluid(None))
+    source_psi: float = 0.0
+
+    @property
+    def head_per_psi(self) -> float:
+        """Metres of this fluid per psi. Heads are in metres of the fluid that fills the network."""
+        return PSI_TO_M * relative_density(self.fluid)
+
+    @property
+    def is_gas(self) -> bool:
+        return self.fluid.get('phase') == 'gas'
 
 
 class _UnionFind:
@@ -135,7 +161,8 @@ def _length(component: dict, ports: list[dict]) -> float:
     return .1
 
 
-def build(components: list[dict], connections: list[dict], source_pressure: float) -> Network:
+def build(components: list[dict], connections: list[dict], source_pressure: float,
+          fluid: str | dict | None = None) -> Network:
     from ..simulation import connection_is_aligned, port_world_position
 
     by_id = {c['id']: c for c in components}
@@ -150,7 +177,8 @@ def build(components: list[dict], connections: list[dict], source_pressure: floa
         uf.union(a, b)
         joined |= {a, b}
 
-    net = Network()
+    net = Network(fluid=fluid if isinstance(fluid, dict) else catalog.fluid(fluid),
+                  source_psi=max(0.0, float(source_pressure)))
     # One junction per group of joined ports, at the group's mean elevation.
     elevations: dict[str, list[float]] = {}
     for c in components:
@@ -197,7 +225,7 @@ def build(components: list[dict], connections: list[dict], source_pressure: floa
             for port in ports:
                 node = net.port_node[(c['id'], port.get('id'))]
                 reservoir = f"r:{c['id']}:{port.get('id')}"
-                net.reservoirs[reservoir] = net.nodes[node] + max(0.0, float(source_pressure)) * PSI_TO_M
+                net.reservoirs[reservoir] = net.nodes[node] + net.source_psi * net.head_per_psi
                 net.links.append(Link(f"l:{c['id']}:{port.get('id')}", c['id'], reservoir, node, .1, bore,
                                       roughness, float(props.get('minorLoss', .5))))
             continue

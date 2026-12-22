@@ -477,6 +477,18 @@
       },
       "SimulationRequest": {
         "properties": {
+          "fluid": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fluid"
+          },
           "solver": {
             "anyOf": [
               {

@@ -7,17 +7,22 @@ import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .model import PSI_TO_M, Network
+from .model import PSI_TO_M, Network, relative_viscosity
 
 
 @dataclass
 class Solution:
-    pressure: dict[str, float] = field(default_factory=dict)   # node -> m of water
+    pressure: dict[str, float] = field(default_factory=dict)   # node -> m of the network's fluid
     head: dict[str, float] = field(default_factory=dict)
     flow: dict[str, float] = field(default_factory=dict)       # link -> m3/s, + from start to end
     emitter_flow: dict[str, float] = field(default_factory=dict)  # node -> m3/s out of the network
     source_flow: float = 0.0
     mass_balance_residual: float = 0.0
+    # Gas only: mass flows (kg/s) and real velocities (m/s); flows above are then standard m3/s.
+    mass_flow: dict[str, float] = field(default_factory=dict)
+    link_velocity: dict[str, float] = field(default_factory=dict)
+    emitter_mass: dict[str, float] = field(default_factory=dict)
+    emitter_velocity: dict[str, float] = field(default_factory=dict)
 
 
 def short_names(net: Network) -> dict[str, str]:
@@ -42,6 +47,7 @@ def to_wntr(net: Network, names: dict[str, str] | None = None):
         wn.options.hydraulic.headloss = 'D-W'
     wn.options.hydraulic.accuracy = 1e-6
     wn.options.hydraulic.trials = 200
+    wn.options.hydraulic.viscosity = relative_viscosity(net.fluid)
     wn.options.time.duration = 0
     for name, head in net.reservoirs.items():
         wn.add_reservoir(names[name], base_head=head)
@@ -99,6 +105,10 @@ def solve(net: Network) -> Solution:
     """
     if not net.links or not net.reservoirs:
         return Solution()
+    if net.is_gas:
+        from .gas import solve_gas
+
+        return solve_gas(net)
     for _ in range(4):
         sol = _run(net)
         dry = [n for n in net.emitters if sol.pressure.get(n, 0) < 0]
@@ -109,8 +119,9 @@ def solve(net: Network) -> Solution:
     return sol
 
 
-def to_psi(metres: float) -> float:
-    return metres / PSI_TO_M
+def to_psi(metres: float, net: Network | None = None) -> float:
+    """Metres of the network's fluid (fresh water if no network is given) to psi."""
+    return metres / (net.head_per_psi if net else PSI_TO_M)
 
 
 def velocity(flow: float, diameter: float) -> float:

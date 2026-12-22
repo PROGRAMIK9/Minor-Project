@@ -35,3 +35,15 @@ def material(name: str) -> dict:
 def default_pressure_loss(kind: str) -> float:
     found = part(kind)
     return float(found['properties'].get('pressureLoss', 0)) if found else 0.0
+
+
+def fluid(name: str | None) -> dict:
+    """A fluid's properties by name; unknown or missing names are fresh water."""
+    fluids = load()['fluids']['list']
+    return next((f for f in fluids if f['name'].lower() == str(name or '').lower()), fluids[0])
+
+
+def fluid_conditions() -> tuple[float, float]:
+    """(temperature K, atmospheric pressure Pa) every fluid's properties are given at."""
+    block = load()['fluids']
+    return float(block['temperature']), float(block['atmosphere'])

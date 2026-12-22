@@ -313,7 +313,7 @@ async def simulate_project(project_id: str, payload: SimulationRequest, db: Sess
     # Solve off the event loop; nothing is committed or published until it returns.
     result = await run_in_threadpool(run_simulation, [as_component(c) for c in p.components],
                                      [as_connection(c) for c in p.connections], payload.source_pressure,
-                                     payload.solver)
+                                     payload.solver, payload.fluid)
     db.add(models.Simulation(project_id=project_id, source_pressure=payload.source_pressure, result=result))
     db.add(models.SimulationEvent(project_id=project_id, event_type='simulation_completed',
                                   payload={'pressure': payload.source_pressure, 'diagnostic': result['diagnostic'],

@@ -533,5 +533,164 @@
   "sealedTypes": [
     "pressure-gauge",
     "cap"
-  ]
+  ],
+  "fluids": {
+    "$comment": "Properties at 15 C. Liquids: density kg/m3, dynamic viscosity Pa.s. Gases: molar mass kg/mol, heat-capacity ratio k, viscosity Pa.s; ideal gas (Z = 1) at the temperature below. velocityLimit in m/s: 2.4 water (Copper Development Association), 3 for oil lines, 20 for fuel gas (noise and erosion). wearFactor scales service life (lower wears faster).",
+    "temperature": 288.15,
+    "atmosphere": 101325,
+    "list": [
+      {
+        "name": "Fresh water",
+        "group": "Water",
+        "phase": "liquid",
+        "density": 999,
+        "viscosity": 0.00114,
+        "wearFactor": 1.0,
+        "velocityLimit": 2.4,
+        "flammable": false,
+        "colour": "#5ab4e6",
+        "opacity": 0.55,
+        "unsuitable": {}
+      },
+      {
+        "name": "Hard water",
+        "group": "Water",
+        "phase": "liquid",
+        "density": 999,
+        "viscosity": 0.00114,
+        "wearFactor": 0.72,
+        "velocityLimit": 2.4,
+        "flammable": false,
+        "colour": "#6fb9d8",
+        "opacity": 0.55,
+        "unsuitable": {}
+      },
+      {
+        "name": "Salt water",
+        "group": "Water",
+        "phase": "liquid",
+        "density": 1025,
+        "viscosity": 0.00122,
+        "wearFactor": 0.42,
+        "velocityLimit": 2.4,
+        "flammable": false,
+        "colour": "#4fa3c9",
+        "opacity": 0.55,
+        "unsuitable": {}
+      },
+      {
+        "name": "Waste water",
+        "group": "Water",
+        "phase": "liquid",
+        "density": 1001,
+        "viscosity": 0.0012,
+        "wearFactor": 0.55,
+        "velocityLimit": 2.4,
+        "flammable": false,
+        "colour": "#7d8f6a",
+        "opacity": 0.7,
+        "unsuitable": {}
+      },
+      {
+        "name": "Crude oil",
+        "group": "Petroleum",
+        "phase": "liquid",
+        "density": 850,
+        "viscosity": 0.0085,
+        "wearFactor": 0.6,
+        "velocityLimit": 3.0,
+        "flammable": true,
+        "colour": "#2b1d12",
+        "opacity": 0.95,
+        "unsuitable": {
+          "PVC": "PVC is not rated for hydrocarbons: they soften and crack it.",
+          "Glass": "Glass is not rated for flammable liquids."
+        }
+      },
+      {
+        "name": "Diesel",
+        "group": "Petroleum",
+        "phase": "liquid",
+        "density": 832,
+        "viscosity": 0.0025,
+        "wearFactor": 0.9,
+        "velocityLimit": 3.0,
+        "flammable": true,
+        "colour": "#c8902f",
+        "opacity": 0.8,
+        "unsuitable": {
+          "PVC": "PVC is not rated for hydrocarbons: they soften and crack it.",
+          "Glass": "Glass is not rated for flammable liquids."
+        }
+      },
+      {
+        "name": "Petrol",
+        "group": "Petroleum",
+        "phase": "liquid",
+        "density": 740,
+        "viscosity": 0.0005,
+        "wearFactor": 0.85,
+        "velocityLimit": 3.0,
+        "flammable": true,
+        "colour": "#e6cf72",
+        "opacity": 0.65,
+        "unsuitable": {
+          "PVC": "PVC is not rated for hydrocarbons: they soften and crack it.",
+          "Glass": "Glass is not rated for flammable liquids."
+        }
+      },
+      {
+        "name": "Kerosene",
+        "group": "Petroleum",
+        "phase": "liquid",
+        "density": 800,
+        "viscosity": 0.0016,
+        "wearFactor": 0.9,
+        "velocityLimit": 3.0,
+        "flammable": true,
+        "colour": "#d8c79c",
+        "opacity": 0.6,
+        "unsuitable": {
+          "PVC": "PVC is not rated for hydrocarbons: they soften and crack it.",
+          "Glass": "Glass is not rated for flammable liquids."
+        }
+      },
+      {
+        "name": "Natural gas",
+        "group": "Gas",
+        "phase": "gas",
+        "molarMass": 0.01604,
+        "heatCapacityRatio": 1.31,
+        "viscosity": 1.1e-05,
+        "wearFactor": 1.0,
+        "velocityLimit": 20,
+        "flammable": true,
+        "colour": "#9fd8ff",
+        "opacity": 0.18,
+        "unsuitable": {
+          "PVC": "PVC is not permitted for fuel gas above ground.",
+          "Cast iron": "Cast iron is brittle; fuel-gas codes do not allow it.",
+          "Glass": "Glass is not rated for fuel gas."
+        }
+      },
+      {
+        "name": "LPG",
+        "group": "Gas",
+        "phase": "gas",
+        "molarMass": 0.0441,
+        "heatCapacityRatio": 1.13,
+        "viscosity": 8e-06,
+        "wearFactor": 1.0,
+        "velocityLimit": 20,
+        "flammable": true,
+        "colour": "#d6bcff",
+        "opacity": 0.18,
+        "unsuitable": {
+          "PVC": "PVC is not permitted for fuel gas above ground.",
+          "Cast iron": "Cast iron is brittle; fuel-gas codes do not allow it.",
+          "Glass": "Glass is not rated for fuel gas."
+        }
+      }
+    ]
+  }
 }

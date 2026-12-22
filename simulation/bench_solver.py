@@ -7,6 +7,10 @@ Writes:
   e8_balance.csv   largest mass-balance residual over every solved network
   e8_seed.csv      heuristic vs. solver, per part of the seed network at 40 psi
   e8_chains.csv    solve time and flow spread on the E2 chains, both solvers
+  e8_fluids.csv    the seed network carrying each catalogue fluid: liquids through EPANET,
+                   fuel gas through the compressible solver
+  e8_gas_twin.csv  gas solver vs. EPANET solving the same network as an incompressible
+                   liquid, 0.25 to 60 psi, with the orifice expansion-factor estimate
 """
 import copy
 import csv
@@ -123,7 +127,60 @@ write('e8_seed.csv', ['order', 'id', 'heuristic_psi', 'epanet_psi', 'heuristic_f
       [[i, cid, h[cid]['pressure'], e[cid]['pressure'], h[cid]['flow'], e[cid]['flow'],
         e[cid]['velocity'], e[cid]['headloss']] for i, cid in enumerate(h)])
 
+# E8d: every catalogue fluid on the seed network. Liquids at 40 psi; fuel gas at
+# building service pressure (natural gas 7 in. w.c. = 0.25 psi, LPG 11 in. w.c. = 0.4 psi).
+from app import catalog  # noqa: E402
+from app.hydraulics.gas import PSI as PA_PER_PSI, solve_gas  # noqa: E402
+from app.hydraulics.model import build  # noqa: E402
+
+SERVICE = {'Natural gas': .25, 'LPG': .4}
+fluid_rows = []
+for fluid in catalog.load()['fluids']['list']:
+    name = fluid['name']
+    psi = SERVICE.get(name, 40)
+    network = copy.deepcopy(parts)
+    for c in network:
+        c['material'] = 'Steel'  # rated for every fluid, so no rule fires
+        if c['type'] == 'tank':
+            c['fluid'] = name
+    start = time.perf_counter()
+    result = run_simulation(network, seed_connections(), psi)
+    ms = (time.perf_counter() - start) * 1000
+    tap = next(c for c in result['components'] if c['type'] == 'tap')
+    outlet = next((l for l in result['leaks'] if l['kind'] == 'outlet'), {})
+    summary = result['hydraulics']
+    fluid_rows.append([name, fluid['phase'], psi, summary['solver'], tap['pressure'], tap['flow'],
+                       outlet.get('mass_flow', 0), summary['mass_balance_residual'], ms])
+write('e8_fluids.csv', ['fluid', 'phase', 'source_psi', 'solver', 'tap_psi', 'tap_lpm', 'outlet_kg_h',
+                        'max_residual_lpm', 'solve_ms'], fluid_rows)
+
+# E8e: the gas solver against EPANET solving the same network as an incompressible liquid
+# (the gas's density at mean pressure, its viscosity, level ground). They must meet at low
+# pressure and part as the gas expands and the outlet chokes.
+temperature, atmosphere = catalog.fluid_conditions()
+steel = [{**c, 'material': 'Steel'} for c in parts]
+twin_rows = []
+for name in SERVICE:
+    gas = catalog.fluid(name)
+    for psi in (.25, .5, 1, 2, 5, 10, 20, 40, 60):
+        net = build(copy.deepcopy(steel), seed_connections(), psi, name)
+        mass_gas = sum(solve_gas(net).emitter_mass.values())
+        rho = (atmosphere + psi * PA_PER_PSI / 2) * gas['molarMass'] / (8.314462618 * temperature)
+        twin = build(copy.deepcopy(steel), seed_connections(), psi,
+                     {'name': 'twin', 'phase': 'liquid', 'density': rho, 'viscosity': gas['viscosity']})
+        twin.nodes = {n: 0.0 for n in twin.nodes}
+        twin.reservoirs = {r: psi * twin.head_per_psi for r in twin.reservoirs}
+        mass_liquid = sum(solve(twin).emitter_flow.values()) * rho
+        expansion = 1 - .41 * psi * PA_PER_PSI / (gas['heatCapacityRatio'] * atmosphere)
+        twin_rows.append([name, psi, mass_gas * 3600, mass_liquid * 3600, mass_gas / mass_liquid - 1, expansion - 1])
+write('e8_gas_twin.csv', ['fluid', 'source_psi', 'gas_kg_h', 'incompressible_kg_h', 'relative_gap',
+                          'expansion_factor_gap'], twin_rows)
+
 worst = max(r[-1] for r in rows)
 print(f'E8a: {len(rows)} single pipes, worst relative error {worst:.2e}')
 print(f"E8b: worst mass-balance residual {max(r[3] for r in residuals):.2e} L/min over {len(residuals)} solves")
 print(f"E8c: chain-2000 solve {chain_rows[-1][2]:.0f} ms (heuristic {chain_rows[-1][1]:.0f} ms)")
+low = [r for r in twin_rows if r[1] == .25]
+print(f"E8d: {len(fluid_rows)} fluids solved; gas vs incompressible EPANET at 0.25 psi: "
+      + ", ".join(f"{r[0]} {r[4]:+.2%}" for r in low)
+      + f"; at 60 psi: {min(r[4] for r in twin_rows if r[1] == 60):+.0%}")
