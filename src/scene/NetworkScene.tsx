@@ -40,8 +40,11 @@ import {
   VIEW_UNITS,
   WaterArc,
   WaterCore,
+  FluidContext,
+  GasPlume,
 } from "./look";
 import type { ViewMode } from "./look";
+import { networkFluid } from "../domain/catalog";
 
 /** The active view and the value range it colours over, shared by every part. */
 const ViewContext = createContext<{ view: ViewMode; min: number; max: number }>({
@@ -633,8 +636,24 @@ function PerfProbe({ dpr }: { dpr: number }) {
   return null;
 }
 
+/** A leak tag: what escapes, how much, and whether it can burn. */
+function leakLabel(
+  leak: { kind?: string; pressure: number; flow?: number; mass_flow?: number },
+  fluid: ReturnType<typeof networkFluid>,
+) {
+  if (leak.kind === "break") return `BREAK · ${Math.round(leak.pressure)} PSI`;
+  const name = fluid.group === "Water" ? "" : `${fluid.name.toUpperCase()} `;
+  const amount = fluid.phase === "gas"
+    ? `${(leak.mass_flow ?? 0).toFixed(leak.kind === "outlet" ? 2 : 1)} KG/H`
+    : `${(leak.flow ?? 0).toFixed(leak.kind === "outlet" ? 1 : 0)} L/MIN`;
+  if (leak.kind === "outlet") return `OUTLET · ${name}${amount}`;
+  const gasWord = fluid.phase === "gas" && !/gas/i.test(fluid.name) ? "GAS " : "";
+  return `${name}${gasWord}LEAK · ${amount}${fluid.flammable ? " · FLAMMABLE" : ""}`;
+}
+
 function SceneContents() {
   const realComponents = useStore((s) => s.components);
+  const fluid = useContext(FluidContext);
   const lowQuality = useStore((s) => s.resolvedQuality === "low");
   const k = useExplodeFactor();
   const exploded = k > .01;
@@ -1107,22 +1126,31 @@ function SceneContents() {
           const jet = leak.jet_speed ?? Math.sqrt(2 * 9.81 * leak.pressure * .70307);
           return (
             <group key={`${leak.component_id}-${leak.port_id}`}>
-              <Spray
-                position={leak.position}
-                direction={direction}
-                jetSpeed={jet}
-                flow={leak.flow ?? 0}
-                low={lowQuality}
-                gentle={leak.kind === "outlet"}
-              />
+              {fluid.phase === "gas"
+                ? (
+                  <GasPlume
+                    position={leak.position}
+                    direction={leak.kind === "outlet" ? new THREE.Vector3(0, .3, 1) : direction}
+                    massFlow={leak.mass_flow ?? 0}
+                    low={lowQuality}
+                    flammable={fluid.flammable && leak.kind !== "outlet"}
+                  />
+                )
+                : (
+                  <Spray
+                    position={leak.position}
+                    direction={direction}
+                    jetSpeed={jet}
+                    flow={leak.flow ?? 0}
+                    low={lowQuality}
+                    gentle={leak.kind === "outlet"}
+                  />
+                )}
               <Html zIndexRange={[4, 0]} center
                 position={[leak.position[0], leak.position[1] + .35, leak.position[2]]}>
-                <span className={`water-tag ${leak.kind === "break" ? "break" : ""}`}>
-                  {leak.kind === "break"
-                    ? `BREAK · ${Math.round(leak.pressure)} PSI`
-                    : leak.kind === "outlet"
-                    ? `OUTLET · ${(leak.flow ?? 0).toFixed(1)} L/MIN`
-                    : `LEAK · ${(leak.flow ?? 0).toFixed(0)} L/MIN`}
+                <span className={`water-tag ${leak.kind === "break" ? "break" : ""} ${
+                  fluid.flammable && leak.kind === "leak" ? "hazard" : ""}`}>
+                  {leakLabel(leak, fluid)}
                 </span>
               </Html>
             </group>
@@ -1595,6 +1623,8 @@ export default function NetworkScene() {
  *    down/up; if it keeps failing it falls back to "low" for good.
  */
 function AdaptiveCanvas({ onError }: { onError: () => void }) {
+  const fluidName = useStore((s) => s.components.find((c) => c.type === "tank")?.fluid);
+  const fluid = useMemo(() => networkFluid([{ type: "tank", fluid: fluidName }]), [fluidName]);
   const quality = useStore((s) => s.quality);
   const setResolvedQuality = useStore((s) => s.setResolvedQuality);
   const detected = useMemo(() => detectLowEndDevice(), []);
@@ -1638,7 +1668,9 @@ function AdaptiveCanvas({ onError }: { onError: () => void }) {
         />
         <PerfProbe dpr={dpr} />
         <PerspectiveCamera makeDefault position={[9, 8, 11]} fov={42} />
-        <SceneContents />
+        <FluidContext.Provider value={fluid}>
+          <SceneContents />
+        </FluidContext.Provider>
         <PostEffects low={low} />
       </Canvas>
     </CanvasErrorBoundary>

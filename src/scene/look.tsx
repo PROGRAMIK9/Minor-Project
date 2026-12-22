@@ -13,9 +13,23 @@ import {
 } from "@react-three/drei";
 import { EffectComposer, N8AO, ToneMapping } from "@react-three/postprocessing";
 import { ToneMappingMode } from "postprocessing";
-import { useEffect, useMemo, useRef } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+import { type Fluid, fluidFor } from "../domain/catalog";
 import type { ComponentEntity } from "../domain/types";
+
+/** What the network carries, provided by the scene: colours the flow, sprays and pools. */
+export const FluidContext = createContext<Fluid>(fluidFor("Fresh water"));
+
+/** Deep and light tones of a fluid for the flow shader, and how see-through it is. */
+function fluidTones(fluid: Fluid) {
+  const base = new THREE.Color(fluid.colour);
+  const deep = base.clone().multiplyScalar(fluid.group === "Water" ? .45 : .6);
+  const light = base.clone().lerp(new THREE.Color("#ffffff"), fluid.colour === "#2b1d12" ? .18 : .55);
+  // Gas is invisible in life: show only a faint, fast ribbon.
+  const alpha = fluid.phase === "gas" ? .22 : fluid.group === "Water" ? 1 : Math.min(1, fluid.opacity + .15);
+  return { deep, light, alpha };
+}
 
 export type ViewMode =
   | "material"
@@ -27,7 +41,7 @@ export type ViewMode =
 
 export const VIEW_LABELS: Record<ViewMode, string> = {
   material: "Material",
-  water: "Water",
+  water: "Fluid",
   pressure: "Pressure",
   velocity: "Velocity",
   flow: "Flow",
@@ -157,6 +171,7 @@ const waterFragment = /* glsl */ `
   uniform float uAlongX;
   uniform vec3 uDeep;
   uniform vec3 uLight;
+  uniform float uAlpha;
   varying vec2 vUv;
   varying vec3 vNormal;
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -173,11 +188,13 @@ const waterFragment = /* glsl */ `
     float streak = smoothstep(.55, .95, a * .65 + b * .55);
     float rim = pow(1.0 - abs(vNormal.z), 2.0);
     vec3 color = mix(uDeep, uLight, streak * .85 + rim * .25);
-    gl_FragColor = vec4(color, .78 + streak * .2);
+    gl_FragColor = vec4(color, (.78 + streak * .2) * uAlpha);
   }
 `;
 
 function useWaterMaterial(length: number, speed: number, alongX: boolean) {
+  const fluid = useContext(FluidContext);
+  const tones = useMemo(() => fluidTones(fluid), [fluid]);
   const material = useMemo(() =>
     new THREE.ShaderMaterial({
       vertexShader: waterVertex,
@@ -189,15 +206,18 @@ function useWaterMaterial(length: number, speed: number, alongX: boolean) {
         uSpeed: { value: 0 },
         uLength: { value: 1 },
         uAlongX: { value: alongX ? 1 : 0 },
-        uDeep: { value: new THREE.Color("#0b6fa8") },
-        uLight: { value: new THREE.Color("#9fe6ff") },
+        uDeep: { value: tones.deep },
+        uLight: { value: tones.light },
+        uAlpha: { value: tones.alpha },
       },
-    }), [alongX]);
+    }), [alongX, tones]);
   useEffect(() => () => material.dispose(), [material]);
   useFrame(({ clock }) => {
     material.uniforms.uTime.value = clock.elapsedTime;
     // Compress the range so 0.05 m/s still moves and 3 m/s does not blur.
-    material.uniforms.uSpeed.value = Math.sign(speed) * (.25 + Math.sqrt(Math.abs(speed)) * 1.4);
+    // Gas moves several times faster than liquid at the same flow; keep it readable.
+    const shown = fluid.phase === "gas" ? Math.sqrt(Math.abs(speed)) * .8 : Math.sqrt(Math.abs(speed)) * 1.4;
+    material.uniforms.uSpeed.value = Math.sign(speed) * (.25 + shown);
     material.uniforms.uLength.value = length;
   });
   return material;
@@ -250,6 +270,9 @@ export function Spray(
     gentle?: boolean;
   },
 ) {
+  const fluid = useContext(FluidContext);
+  const drop = fluid.group === "Water" ? "#8fdcff" : fluid.colour;
+  const pool = fluid.group === "Water" ? "#4aa6cf" : fluid.colour;
   const count = low ? 40 : 140;
   const mesh = useRef<THREE.InstancedMesh>(null);
   const puddle = useRef<THREE.Mesh>(null);
@@ -304,12 +327,84 @@ export function Spray(
     <>
       <instancedMesh ref={mesh} args={[undefined, undefined, count]} frustumCulled={false}>
         <sphereGeometry args={[1, 6, 6]} />
-        <meshStandardMaterial color="#8fdcff" roughness={.05} metalness={0} transparent opacity={.85} />
+        <meshStandardMaterial color={drop} roughness={.05} metalness={0} transparent opacity={.85} />
       </instancedMesh>
       {!gentle && (
         <mesh ref={puddle} position={landing} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1}>
           <circleGeometry args={[1, low ? 20 : 40]} />
-          <meshStandardMaterial color="#4aa6cf" roughness={.04} metalness={.1} transparent opacity={.5} depthWrite={false} />
+          <meshStandardMaterial color={pool} roughness={fluid.group === "Petroleum" ? .02 : .04} metalness={.1}
+            transparent opacity={fluid.group === "Petroleum" ? .78 : .5} depthWrite={false} />
+        </mesh>
+      )}
+    </>
+  );
+}
+
+/**
+ * Gas escaping an open port. Gas is invisible, so the plume is drawn as heat
+ * haze: soft puffs that leave along the port's axis, slow down, expand and
+ * fade. A flammable gas also gets a ring on the floor whose radius grows with
+ * the square root of the mass flow, where an ignition source must not be.
+ */
+export function GasPlume(
+  { position, direction, massFlow, low, flammable }: {
+    position: [number, number, number];
+    direction: THREE.Vector3;
+    massFlow: number; // kg/h
+    low: boolean;
+    flammable: boolean;
+  },
+) {
+  const fluid = useContext(FluidContext);
+  const count = low ? 18 : 48;
+  const mesh = useRef<THREE.InstancedMesh>(null);
+  const ring = useRef<THREE.Mesh>(null);
+  const dir = useMemo(() => direction.clone().normalize(), [direction]);
+  const reach = Math.min(2.2, .5 + Math.sqrt(Math.max(0, massFlow)) * .35);
+  const puffs = useMemo(() =>
+    Array.from({ length: count }, (_, i) => ({
+      phase: i / count,
+      drift: new THREE.Vector3(Math.random() - .5, Math.random() * .6, Math.random() - .5).multiplyScalar(.5),
+      size: .6 + Math.random() * .8,
+    })), [count]);
+  const tmp = useMemo(() => new THREE.Object3D(), []);
+  const material = useMemo(() => new THREE.MeshBasicMaterial({
+    color: new THREE.Color(fluid.colour), transparent: true, opacity: .16, depthWrite: false,
+  }), [fluid.colour]);
+  useEffect(() => () => material.dispose(), [material]);
+  useFrame(({ clock, camera }) => {
+    const m = mesh.current;
+    if (!m) return;
+    const t = clock.elapsedTime;
+    puffs.forEach((p, i) => {
+      const age = (t * .55 + p.phase) % 1; // 0 at the port, 1 fully dispersed
+      // Fast at the port, slowing as it mixes with air: distance grows like sqrt(age).
+      const along = dir.clone().multiplyScalar(Math.sqrt(age) * reach).add(p.drift.clone().multiplyScalar(age));
+      tmp.position.set(position[0] + along.x, position[1] + along.y + age * .25, position[2] + along.z);
+      tmp.quaternion.copy(camera.quaternion);
+      tmp.scale.setScalar((.05 + age * .32) * p.size);
+      tmp.updateMatrix();
+      m.setMatrixAt(i, tmp.matrix);
+    });
+    m.instanceMatrix.needsUpdate = true;
+    // Shimmer: the haze breathes slightly so it reads as moving air, not smoke.
+    material.opacity = .12 + Math.sin(t * 7) * .03;
+    if (ring.current) {
+      const pulse = 1 + Math.sin(t * 2.4) * .04;
+      ring.current.scale.setScalar(pulse);
+    }
+  });
+  const radius = Math.min(2.4, .35 + Math.sqrt(Math.max(0, massFlow)) * .4);
+  return (
+    <>
+      <instancedMesh ref={mesh} args={[undefined, undefined, count]} material={material} frustumCulled={false}
+        renderOrder={3}>
+        <circleGeometry args={[1, low ? 10 : 18]} />
+      </instancedMesh>
+      {flammable && (
+        <mesh ref={ring} position={[position[0], .014, position[2]]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1}>
+          <ringGeometry args={[radius * .94, radius, low ? 32 : 64]} />
+          <meshBasicMaterial color="#e5484d" transparent opacity={.75} depthWrite={false} />
         </mesh>
       )}
     </>

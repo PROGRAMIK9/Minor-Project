@@ -1,3 +1,4 @@
+import { networkFluid } from "../domain/catalog";
 import { useStore } from "../state/stores";
 import {
   legendBreaks,
@@ -41,18 +42,31 @@ export function ResultsLegend() {
   const running = useStore((s) => s.running);
   const hydraulics = useStore((s) => s.hydraulics);
   if (view === "material") return null;
+  const fluid = networkFluid(components);
   const solver = hydraulics?.solver === "epanet"
-    ? "EPANET 2.2"
+    ? `EPANET 2.2 · ${fluid.name}`
+    : hydraulics?.solver === "gas"
+    ? `Compressible gas solver · ${fluid.name}`
     : hydraulics?.solver === "heuristic"
     ? "Estimate, solver offline"
     : null;
   if (view === "water") {
     return (
-      <div className="results-legend" aria-label="Water view">
-        <strong>Water</strong>
-        <p>{running ? "Streaks move at the solved speed, the way the water runs." : "Start the simulation to see water move."}</p>
+      <div className="results-legend" aria-label="Flow view">
+        <strong>
+          <i className="fluid-swatch" style={{ background: fluid.colour }} /> {fluid.name}
+        </strong>
+        <p>
+          {!running
+            ? "Start the simulation to see it move."
+            : fluid.phase === "gas"
+            ? "Gas is invisible: the faint ribbon moves at the solved speed, and leaks show as haze."
+            : "Streaks move at the solved speed, the way it runs."}
+        </p>
         {running && hydraulics?.source_flow !== undefined && (
-          <p className="mono">{hydraulics.source_flow.toFixed(1)} L/min from the tank</p>
+          <p className="mono">
+            {hydraulics.source_flow.toFixed(1)} {fluid.phase === "gas" ? "standard " : ""}L/min from the tank
+          </p>
         )}
       </div>
     );

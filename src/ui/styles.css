@@ -1305,3 +1305,49 @@ textarea.input { height: auto; padding: var(--sp-2); resize: vertical; }
   letter-spacing: .03em;
   white-space: nowrap;
 }
+
+/* A leak of something that burns. */
+.water-tag.hazard {
+  background: #e5484d;
+  color: #fff;
+}
+
+.input.readonly {
+  display: flex;
+  align-items: center;
+  background: var(--paper-2, #f3f4f2);
+  color: var(--ink);
+}
+.input.readonly small { color: var(--muted); margin-left: 4px; }
+
+/* Why a part is amber or red, as the solver reported it. */
+.status-reasons {
+  list-style: none;
+  margin: var(--sp-2) 0 var(--sp-3);
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.status-reasons li {
+  padding: 6px 8px;
+  border-left: 3px solid #e0a106;
+  background: #fff8e6;
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+}
+.status-reasons li.failed { border-color: #e5484d; background: #fdecec; }
+.status-reasons b {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  margin-right: 6px;
+}
+.fluid-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  vertical-align: 0;
+  box-shadow: inset 0 0 0 1px #0002;
+}

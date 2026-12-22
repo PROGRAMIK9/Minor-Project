@@ -20,14 +20,17 @@ type ApiProject = { id: string; name: string; source_pressure: number; seq?: num
 type ApiDiagnostic = { root_cause: ApiComponent | null; secondary_effects: ApiComponent[]; message: string; recommendation: string };
 /** Network totals from the solver. Flows in L/min. */
 export type HydraulicsSummary = {
-  solver: 'epanet' | 'heuristic'; source_flow?: number; discharge_flow?: number;
+  solver: 'epanet' | 'gas' | 'heuristic'; source_flow?: number; discharge_flow?: number;
   mass_balance_residual?: number; junctions?: number; links?: number;
+  /** What the network carries; gas flows are standard L/min (15 C, 1 atm). */
+  fluid?: string; phase?: 'liquid' | 'gas';
 };
 type ApiSimulation = { components: ApiComponent[]; diagnostic: ApiDiagnostic; leaks?: SimulatedLeak[]; hydraulics?: HydraulicsSummary };
-/** Water leaving the network. flow is L/min; jet_speed (m/s) is Torricelli's sqrt(2gh). */
+/** Fluid leaving the network. flow is L/min (standard L/min for gas), mass_flow kg/h;
+ *  jet_speed (m/s) is Torricelli's sqrt(2gh) for liquids, sonic or the jet's speed for gas. */
 export type SimulatedLeak = {
   component_id: string; port_id: string; position: [number, number, number]; pressure: number;
-  kind?: 'leak' | 'outlet' | 'break'; flow?: number; jet_speed?: number; severity?: number;
+  kind?: 'leak' | 'outlet' | 'break'; flow?: number; jet_speed?: number; severity?: number; mass_flow?: number;
 };
 /** Who made a change: sent as X-Client-* headers, echoed in every event and part. */
 export type Origin = { client_id?: string; kind?: 'web' | 'unity' | 'sensor' | 'script'; name?: string };

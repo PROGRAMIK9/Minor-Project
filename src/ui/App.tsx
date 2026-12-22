@@ -36,7 +36,7 @@ import {
   Zap,
 } from "lucide-react";
 import NetworkScene from "../scene/NetworkScene";
-import { catalog } from "../domain/catalog";
+import { catalog, FLUID_GROUPS, fluidFor, fluids, networkFluid } from "../domain/catalog";
 import {
   hasVariants,
   MATERIALS,
@@ -815,19 +815,31 @@ export default function App() {
                     <div className="field-pair">
                       <section className="field">
                         <label className="field-label" htmlFor="fluid">
-                          Fluid
+                          {selected.type === "tank" ? "Fluid in the network" : "Carries"}
                         </label>
-                        <select
-                          id="fluid"
-                          className="input"
-                          value={selected.fluid ?? "Fresh water"}
-                          onChange={(e) => setFluid(selected.id, e.target.value)}
-                        >
-                          <option>Fresh water</option>
-                          <option>Hard water</option>
-                          <option>Salt water</option>
-                          <option>Waste water</option>
-                        </select>
+                        {selected.type === "tank"
+                          ? (
+                            <select
+                              id="fluid"
+                              className="input"
+                              value={fluidFor(selected.fluid).name}
+                              onChange={(e) => setFluid(selected.id, e.target.value)}
+                            >
+                              {FLUID_GROUPS.map((group) => (
+                                <optgroup key={group} label={group}>
+                                  {fluids.filter((f) => f.group === group).map((f) => (
+                                    <option key={f.name} value={f.name}>{f.name}</option>
+                                  ))}
+                                </optgroup>
+                              ))}
+                            </select>
+                          )
+                          : (
+                            <output id="fluid" className="input readonly" title="Set on the source tank">
+                              {networkFluid(components).name}
+                              <small> · set at the tank</small>
+                            </output>
+                          )}
                       </section>
                       <section className="field">
                         <label className="field-label" htmlFor="age">
@@ -890,6 +902,15 @@ export default function App() {
                       <p className="hint">
                         Run the simulation to update live values.
                       </p>
+                    )}
+                    {running && (selected.statusReasons?.length ?? 0) > 0 && (
+                      <ul className="status-reasons" aria-label="Why this status">
+                        {selected.statusReasons!.map((r) => (
+                          <li key={r.kind + r.text} className={r.level}>
+                            <b>{r.level === "failed" ? "Fails" : "Warning"}</b> {r.text}
+                          </li>
+                        ))}
+                      </ul>
                     )}
                     <label className="field-label">
                       Ports · {selected.ports.length}
