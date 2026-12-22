@@ -1,18 +1,18 @@
-# PipeLab Supermarket
+# PipeLab
 
-PipeLab is a browser-based plumbing network editor and digital twin prototype. It is described in the papers under [`docs/`](docs/PUBLICATIONS.md). The scene renderer is kept separate from the domain model and hydraulic graph, so other clients, including AR/MR viewers, can use the same project state later.
+PipeLab is a browser-based simulation of fluid networks and a multi-client digital twin. It is described in the papers under [`docs/`](docs/PUBLICATIONS.md). The scene renderer is kept separate from the domain model and the hydraulic graph, so other clients, such as the Unity XR client in [`unity/`](unity/PipeLabXR/README.md), share the same project state.
 
-The interface is styled as a fluid-parts supermarket that every visitor shares:
+- **Join.** Pick a colour and a name. That pair is your client *origin*; it travels with every edit and presence event.
+- **Steps 1–4.** Build, Simulate, Diagnose and Repair.
+- **Parts library.** Pipes, elbows, tees, ball and check valves, taps, tanks, flow meters, pressure gauges and end caps, each with its rated psi.
+- **Fluids.** The source tank sets what the network carries: fresh, hard, salt or waste water; crude oil, diesel, petrol or kerosene; natural gas or LPG. Liquids are solved with EPANET 2.2; fuel gas with a compressible (isothermal) solver. Materials not rated for the fluid, such as PVC for fuel gas, are refused.
+- **Results views.** Colour the network by pressure, velocity, flow or headloss, or watch the fluid move; hover a part for its values.
+- **Parts list.** The bill of materials with total pipe run, printable or as CSV, and the event log with each event's origin.
+- **Undo and redo.** Reverse your own edits only; a peer's later change raises a conflict instead of being overwritten.
+- **Export.** `GET /projects/{id}/export.inp` writes the network as an EPANET input file.
+- **Status.** What this version does and what is still partial or planned, with the paper's measured results.
 
-- **Entrance.** Pick a colour and a name. That pair is your client *origin* and travels with your presence events.
-- **Visitors.** Everyone in the project appears in the top bar. A tag in their colour floats over the part they are holding. Presence uses the existing v1 WebSocket envelope: the service already relays client events, so the backend needed no change.
-- **Aisles 1–4.** Build, Simulate, Diagnose and Repair.
-- **Shelf.** Each part has a price tag that shows its rated PSI and a barcode generated from its SKU (type, material, size).
-- **Cart.** A receipt shows the bill of materials and an event log with each event's origin.
-- **Directory.** Shows what is built and what is still on order (paper Table I), with the paper's measured results.
-- **Field ownership.** Labels separate the fields you own from the sensor fields that sensors will own.
-
-Component add, update and remove events are applied in place. Earlier, every event re-fetched the whole project: the paper's E4 measured 6.3 ms median with in-place updates against 132.8 ms with re-fetching, at 50 clients.
+Component and joint events are applied in place. Earlier, every event re-fetched the whole project: the paper's E4 measured 6.3 ms median with in-place updates against 132.8 ms with re-fetching, at 50 clients.
 
 ## Repository layout
 

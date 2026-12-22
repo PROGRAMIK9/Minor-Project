@@ -25,7 +25,7 @@ import {
   RotateCw,
   Ruler,
   Scan,
-  ShoppingCart,
+  ListChecks,
   Shrink,
   SlidersHorizontal,
   Trash2,
@@ -50,15 +50,14 @@ import type { ComponentType } from "../domain/types";
 import { listStoredAssets } from "../services/assetStorage";
 import { startPresenceLoop, usePresence } from "../services/presence";
 import {
-  Barcode,
-  Directory,
+  BuildStatus,
   Gate,
   PresenceStack,
   ConflictTag,
-  Receipt,
-  skuFor,
+  PartsList,
+  specCode,
   Ticker,
-} from "./Supermarket";
+} from "./Panels";
 
 const icons: Record<ComponentType, string> = {
   pipe: "━",
@@ -302,7 +301,7 @@ export default function App() {
       <header className="topbar">
         <div className="brand">
           <strong>PipeLab</strong>
-          <small>Supermarket</small>
+          <small>Simulation</small>
         </div>
         <button className="project-name" title="Project">
           Untitled system <ChevronDown size={14} />
@@ -310,18 +309,19 @@ export default function App() {
         <div className="top-actions">
           <PresenceStack onEditSelf={() => setGateOpen(true)} />
           <button
-            className="btn ghost store-btn"
+            className="btn ghost status-btn"
             onClick={() => setDirectoryOpen(true)}
-            title="What is built and what is on order"
+            title="What this version does, and what is still planned"
           >
-            <BookOpen size={15} /> <span>Directory</span>
+            <BookOpen size={15} /> <span>Status</span>
           </button>
           <button
-            className={`btn cart-btn ${receiptOpen ? "active" : ""}`}
+            className={`btn list-btn ${receiptOpen ? "active" : ""}`}
             onClick={() => setReceiptOpen(!receiptOpen)}
             aria-expanded={receiptOpen}
+            title="Parts list and event log"
           >
-            <ShoppingCart size={15} /> <span>Cart</span>
+            <ListChecks size={15} /> <span>Parts list</span>
             <b>{components.length}</b>
           </button>
           <span
@@ -367,20 +367,20 @@ export default function App() {
 
       <div className="workspace">
         <aside className="tool-rail panel">
-          <span className="eyebrow">Aisles</span>
+          <span className="eyebrow">Steps</span>
           <nav className="mode-tabs">
             {([
               ["build", Grid2X2, "Build"],
               ["simulate", Activity, "Simulate"],
               ["diagnose", AlertTriangle, "Diagnose"],
               ["repair", Wrench, "Repair"],
-            ] as const).map(([id, Icon, label], aisle) => (
+            ] as const).map(([id, Icon, label], step) => (
               <button
                 key={id}
                 className={tab === id ? "active" : ""}
                 onClick={() => setTab(id)}
               >
-                <span className="aisle-no" aria-hidden="true">{aisle + 1}</span>
+                <span className="step-no" aria-hidden="true">{step + 1}</span>
                 <Icon size={16} /> {label}
                 {id === "diagnose" && diagnostic.rootCause && (
                   <i className="tab-alert" />
@@ -687,10 +687,9 @@ export default function App() {
                 </div>
                 <div className="product-label">
                   <div className="product-sku">
-                    <Barcode value={skuFor(selected.type, selected.material, selected.diameter)} />
-                    <span>{skuFor(selected.type, selected.material, selected.diameter)}</span>
+                    <span>{specCode(selected.type, selected.material, selected.diameter)}</span>
                   </div>
-                  <div className="price-tag">
+                  <div className="spec-card">
                     <small>Rated</small>
                     <b>{selected.maxPressure}</b>
                     <small>psi</small>
@@ -1024,7 +1023,7 @@ export default function App() {
 
       <section className="inventory-dock">
         <div className="dock-heading">
-          <span className="eyebrow">Shelf</span>
+          <span className="eyebrow">Parts library</span>
           <strong>
             Parts{" "}
             <small>
@@ -1062,16 +1061,12 @@ export default function App() {
             >
               <b>{i + 1}</b>
               <span className={`slot-model ${c.type}`}>{icons[c.type]}</span>
-              <span className="shelf-tag">
+              <span className="part-chip">
                 <small>{c.name}</small>
                 <em>
                   {String(c.properties.maxPressure ?? "")}
                   <i>psi</i>
                 </em>
-                <Barcode
-                  value={skuFor(c.type, String(c.properties.material ?? ""))}
-                  height={10}
-                />
               </span>
             </button>
           ))}
@@ -1092,18 +1087,17 @@ export default function App() {
               <span className="slot-model">
                 <Box size={19} />
               </span>
-              <span className="shelf-tag">
+              <span className="part-chip">
                 <small>{asset.name}</small>
                 <em>
                   {asset.maxPressure}
                   <i>psi</i>
                 </em>
-                <Barcode value={asset.id.slice(0, 8)} height={10} />
               </span>
             </button>
           ))}
           <span className="dock-hint">
-            Pick a part off the shelf, point at an open pipe end and click. It snaps on.
+            Pick a part, point at an open pipe end and click. It snaps on.
           </span>
         </div>
       </section>
@@ -1314,8 +1308,8 @@ export default function App() {
         </div>
       )}
       {notice && <div className="toast">{notice}</div>}
-      {receiptOpen && <Receipt onClose={() => setReceiptOpen(false)} />}
-      {directoryOpen && <Directory onClose={() => setDirectoryOpen(false)} />}
+      {receiptOpen && <PartsList onClose={() => setReceiptOpen(false)} />}
+      {directoryOpen && <BuildStatus onClose={() => setDirectoryOpen(false)} />}
       {(!visitor || gateOpen) && (
         <Gate onClose={visitor ? () => setGateOpen(false) : undefined} />
       )}

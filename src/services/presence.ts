@@ -5,7 +5,7 @@ import type { ApiEvent } from "./api";
 /**
  * Visitor identity and presence.
  *
- * Every client picks a name and colour at the store entrance. That pair is the
+ * Every client picks a name and colour when they join. That pair is the
  * client's *origin* (PipeLab paper, Sec. III): it is attached to presence
  * events so each view can show who else is in the project and what they hold.
  * Presence rides the existing v1 WebSocket envelope; the service already
@@ -32,12 +32,12 @@ export interface TwinEvent {
 }
 
 export const VISITOR_COLORS = [
-  { name: "Price tag", hex: "#FFD21F" },
-  { name: "Aisle blue", hex: "#1D3BFF" },
-  { name: "Sale red", hex: "#E8322A" },
-  { name: "Produce green", hex: "#14A05A" },
+  { name: "Signal yellow", hex: "#FFD21F" },
+  { name: "Ultramarine", hex: "#1D3BFF" },
+  { name: "Alarm red", hex: "#E8322A" },
+  { name: "Flow green", hex: "#14A05A" },
   { name: "Bubblegum", hex: "#FF7AC6" },
-  { name: "Barcode black", hex: "#0E1012" },
+  { name: "Ink black", hex: "#0E1012" },
 ];
 
 const STORAGE_KEY = "pipelab.visitor";
@@ -127,7 +127,7 @@ export const usePresence = create<PresenceState>((set, get) => ({
     const peers = { ...get().peers };
     const known = peers[payload.id];
     if (event.type === "presence_leave") {
-      if (known) get().record("left the store", known.name, known.color);
+      if (known) get().record("left the project", known.name, known.color);
       delete peers[payload.id];
       set({ peers });
       return;
@@ -142,7 +142,7 @@ export const usePresence = create<PresenceState>((set, get) => ({
     };
     set({ peers });
     if (!known) {
-      get().record("entered the store", peers[payload.id].name, peers[payload.id].color);
+      get().record("joined the project", peers[payload.id].name, peers[payload.id].color);
       // Answer so the newcomer learns about us without waiting a heartbeat.
       get().announce();
     }

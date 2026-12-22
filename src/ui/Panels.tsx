@@ -8,48 +8,12 @@ import {
   VISITOR_COLORS,
 } from "../services/presence";
 import { hasVariants, variantFor } from "../domain/materials";
+import { networkFluid } from "../domain/catalog";
+import { download, partsCsv, runLength } from "../domain/reports";
 import type { ComponentEntity } from "../domain/types";
 
-/* --------------------------------------------------------------------------
-   Barcode: bars derived from the text's character codes, so every SKU and
-   project id prints its own pattern.
-   -------------------------------------------------------------------------- */
-export function Barcode(
-  { value, height = 28, className = "" }: {
-    value: string;
-    height?: number;
-    className?: string;
-  },
-) {
-  const bars = useMemo(() => {
-    const out: { x: number; w: number }[] = [];
-    let x = 0;
-    for (const ch of `*${value.toUpperCase()}*`) {
-      const code = ch.charCodeAt(0);
-      for (let i = 0; i < 4; i++) {
-        const w = 1 + ((code >> (i * 2)) & 1) + ((code >> (i + 3)) & 1);
-        if (i % 2 === 0) out.push({ x, w });
-        x += w + 1;
-      }
-    }
-    return { out, width: x };
-  }, [value]);
-  return (
-    <svg
-      className={`barcode ${className}`}
-      viewBox={`0 0 ${bars.width} ${height}`}
-      preserveAspectRatio="none"
-      aria-hidden="true"
-    >
-      {bars.out.map((b, i) => (
-        <rect key={i} x={b.x} y={0} width={b.w} height={height} />
-      ))}
-    </svg>
-  );
-}
-
-/** SKU printed on shelf tags: type code + material + size. */
-export const skuFor = (
+/** Short spec code for a part: type + material + size, e.g. PIP-PVC-DN25. */
+export const specCode = (
   type: string,
   material?: string,
   diameter?: number,
@@ -61,32 +25,43 @@ export const skuFor = (
 };
 
 /* --------------------------------------------------------------------------
-   Ticker: the paper's claims, printed like a supermarket LED strip.
+   Ticker: the live state of the simulation, as a status strip.
    -------------------------------------------------------------------------- */
-const TICKER = [
-  "Pipes",
-  "Elbows",
-  "Ball valves",
-  "Outlet taps",
-  "Pressure tanks",
-  "One authoritative state for every visitor",
-  "Edits reach 50 peers in 6.3 ms (loopback)",
-  "2,000 parts simulated in 18 ms",
-  "Sensor telemetry aisle opening soon",
-];
-
 export function Ticker({ className = "" }: { className?: string }) {
-  const row = TICKER.map((t) => (
-    <span key={t}>
+  const components = useStore((s) => s.components);
+  const connections = useStore((s) => s.connections);
+  const pressure = useStore((s) => s.pressure);
+  const running = useStore((s) => s.running);
+  const hydraulics = useStore((s) => s.hydraulics);
+  const leaks = useStore((s) => s.leaks);
+  const fluid = networkFluid(components);
+  const escaping = leaks.filter((l) => l.kind === "leak" || l.kind === "break");
+  const items = [
+    `${fluid.name} at ${pressure} psi`,
+    `${components.length} parts · ${connections.length} joints`,
+    running
+      ? hydraulics?.solver === "gas"
+        ? "Compressible gas solver"
+        : hydraulics?.solver === "heuristic" ? "Estimate · solver offline" : "EPANET 2.2 · Darcy-Weisbach"
+      : "Simulation stopped",
+    ...(running && hydraulics?.source_flow !== undefined
+      ? [`${hydraulics.source_flow.toFixed(1)} ${fluid.phase === "gas" ? "std " : ""}L/min from the source`]
+      : []),
+    running
+      ? escaping.length ? `${escaping.length} open port${escaping.length === 1 ? "" : "s"} leaking` : "No leaks"
+      : "Press Start to solve",
+  ];
+  const row = items.map((t, i) => (
+    <span key={i}>
       {t}
-      <i aria-hidden="true">✶</i>
+      <i aria-hidden="true">·</i>
     </span>
   ));
   return (
-    <div className={`ticker ${className}`} aria-hidden="true">
+    <div className={`ticker ${className}`} aria-live="polite">
       <div className="ticker-track">
         <div>{row}</div>
-        <div>{row}</div>
+        <div aria-hidden="true">{row}</div>
       </div>
     </div>
   );
@@ -110,12 +85,13 @@ export function Gate({ onClose }: { onClose?: () => void }) {
         <p className="gate-eyebrow">Web3D digital twin of fluid networks</p>
         <h1 id="gate-title" className="gate-title">
           <span>PipeLab</span>
-          <span>Supermarket</span>
+          <span>Simulation</span>
         </h1>
         <p className="gate-lede">
-          Every pipe, elbow, valve, tap and tank on one shelf, in a 3D store you
-          share with everyone working on this project. Pick a colour and a name
-          so other visitors can see which part you are holding.
+          Build a network of pipes, fittings, valves and taps, fill it with
+          water, fuel or gas, and solve its pressures and flows, together with
+          everyone working on this project. Pick a colour and a name so others
+          can see which part you are editing.
         </p>
         <form
           className="gate-form"
@@ -181,7 +157,7 @@ export function Gate({ onClose }: { onClose?: () => void }) {
 }
 
 /* --------------------------------------------------------------------------
-   Presence: who else is in the store.
+   Presence: who else is working on this project.
    -------------------------------------------------------------------------- */
 export function PresenceStack({ onEditSelf }: { onEditSelf: () => void }) {
   const visitor = usePresence((s) => s.visitor);
@@ -189,7 +165,7 @@ export function PresenceStack({ onEditSelf }: { onEditSelf: () => void }) {
   const components = useStore((s) => s.components);
   const total = peers.length + (visitor ? 1 : 0);
   return (
-    <div className="presence" aria-label={`${total} in the store`}>
+    <div className="presence" aria-label={`${total} online`}>
       <div className="presence-faces">
         {peers.slice(0, 4).map((p) => {
           const holding = components.find((c) => c.id === p.selected)?.name;
@@ -198,7 +174,7 @@ export function PresenceStack({ onEditSelf }: { onEditSelf: () => void }) {
               key={p.id}
               className="face"
               style={{ background: p.color, color: inkOn(p.color) }}
-              title={holding ? `${p.name} · holding ${holding}` : p.name}
+              title={holding ? `${p.name} · editing ${holding}` : p.name}
             >
               {initials(p.name)}
             </span>
@@ -217,14 +193,14 @@ export function PresenceStack({ onEditSelf }: { onEditSelf: () => void }) {
         )}
       </div>
       <span className="presence-count">
-        {total} in store
+        {total} online
       </span>
     </div>
   );
 }
 
 /* --------------------------------------------------------------------------
-   Cart receipt: bill of materials + the event log with origins.
+   Parts list: bill of materials, totals, and the event log with origins.
    -------------------------------------------------------------------------- */
 const clock = (t: number) =>
   new Date(t).toLocaleTimeString([], {
@@ -234,7 +210,7 @@ const clock = (t: number) =>
     second: "2-digit",
   });
 
-export function Receipt({ onClose }: { onClose: () => void }) {
+export function PartsList({ onClose }: { onClose: () => void }) {
   const components = useStore((s) => s.components);
   const connections = useStore((s) => s.connections);
   const pressure = useStore((s) => s.pressure);
@@ -245,70 +221,92 @@ export function Receipt({ onClose }: { onClose: () => void }) {
   const lines = useMemo(() => {
     const map = new Map<
       string,
-      { name: string; spec: string; psi: number; qty: number; sku: string }
+      { name: string; spec: string; psi: number; qty: number; code: string; length: number }
     >();
     for (const c of components) {
       const size = hasVariants(c) ? variantFor(c.diameter).key : "vessel";
       const key = `${c.name}|${c.material}|${size}`;
       const line = map.get(key);
-      if (line) line.qty++;
-      else {
+      const run = runLength(c);
+      if (line) {
+        line.qty++;
+        line.length += run;
+      } else {
         map.set(key, {
           name: c.name,
           spec: `${c.material} · ${size}`,
           psi: c.maxPressure,
           qty: 1,
-          sku: skuFor(c.type, c.material, c.diameter),
+          code: specCode(c.type, c.material, c.diameter),
+          length: run,
         });
       }
     }
     return [...map.values()].sort((a, b) => b.qty - a.qty);
   }, [components]);
+  const fluid = networkFluid(components);
+  // A tap discharging is normal operation; only leaks and breaks count.
+  const escaping = leaks.filter((l) => l.kind === "leak" || l.kind === "break").length;
+  const totalRun = components.reduce((sum, c) => sum + runLength(c), 0);
   const weakest = components.reduce<number | null>(
     (min, c) => (c.type === "tank" ? min : min === null ? c.maxPressure : Math.min(min, c.maxPressure)),
     null,
   );
   return (
-    <aside className="receipt-wrap" role="dialog" aria-label="Cart receipt">
-      <div className="receipt">
-        <button className="receipt-close" aria-label="Close receipt" onClick={onClose}>
+    <aside className="partslist-wrap" role="dialog" aria-label="Parts list">
+      <div className="partslist">
+        <button className="partslist-close" aria-label="Close parts list" onClick={onClose}>
           <X size={16} />
         </button>
         <header>
-          <strong>PipeLab Supermarket</strong>
-          <span>Fluid parts · digital twin</span>
-          <span>{new Date().toLocaleString()}</span>
-          {visitor && <span>Cashier: {visitor.name}</span>}
+          <strong>Parts list</strong>
+          <span>{fluid.name} network · {new Date().toLocaleString()}</span>
+          {visitor && <span>Prepared by {visitor.name}</span>}
         </header>
         <hr />
-        <ol className="receipt-lines">
+        <ol className="partslist-lines">
           {lines.map((l) => (
-            <li key={l.sku + l.name}>
+            <li key={l.code + l.name}>
               <span className="qty">{l.qty}×</span>
               <span className="item">
                 {l.name}
-                <small>{l.sku} · {l.spec}</small>
+                <small>
+                  {l.code} · {l.spec}
+                  {l.length > 0 && ` · ${l.length.toFixed(2)} m`}
+                </small>
               </span>
               <span className="psi">{l.psi}<small> psi</small></span>
             </li>
           ))}
           {!lines.length && (
-            <li className="empty">Cart is empty. Pick a part from the shelf.</li>
+            <li className="empty">No parts yet. Pick one from the parts library.</li>
           )}
         </ol>
         <hr />
-        <dl className="receipt-totals">
+        <dl className="partslist-totals">
           <div><dt>Parts</dt><dd>{components.length}</dd></div>
           <div><dt>Joints</dt><dd>{connections.length}</dd></div>
+          <div><dt>Pipe run</dt><dd>{totalRun.toFixed(2)} m</dd></div>
+          <div><dt>Fluid</dt><dd>{fluid.name}</dd></div>
           <div><dt>Source pressure</dt><dd>{pressure} psi</dd></div>
           <div><dt>Weakest rating</dt><dd>{weakest ?? "—"} psi</dd></div>
-          {leaks.length > 0 && (
-            <div className="warn"><dt>Open ports leaking</dt><dd>{leaks.length}</dd></div>
+          {escaping > 0 && (
+            <div className="warn"><dt>Open ports leaking</dt><dd>{escaping}</dd></div>
           )}
         </dl>
+        <div className="partslist-actions">
+          <button type="button" className="btn ghost" onClick={() => window.print()}>Print</button>
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={() => download("parts-list.csv", partsCsv(lines), "text/csv")}
+          >
+            Download CSV
+          </button>
+        </div>
         <hr />
         <h3>Event log</h3>
-        <ol className="receipt-log">
+        <ol className="partslist-log">
           {log.slice(0, 12).map((e) => (
             <li key={e.id}>
               <time>{clock(e.at)}</time>
@@ -323,45 +321,45 @@ export function Receipt({ onClose }: { onClose: () => void }) {
             <li className="empty">No events yet. Edits and simulations from every visitor appear here.</li>
           )}
         </ol>
-        <p className="receipt-note">
-          Events carry an origin. Revisions and replay after a reconnect are
-          next on the list.
+        <p className="partslist-note">
+          Every event carries its origin and sequence number; a client that
+          reconnects replays what it missed.
         </p>
-        <Barcode value={projectId ?? "offline"} height={34} />
-        <span className="receipt-id">{(projectId ?? "offline").toUpperCase()}</span>
+        <span className="partslist-id">Project {(projectId ?? "offline").toUpperCase()}</span>
       </div>
     </aside>
   );
 }
 
 /* --------------------------------------------------------------------------
-   Store directory: what is built, demo-only or still on order (paper Table I).
+   Build status: what this version does, and what is still partial or planned.
    -------------------------------------------------------------------------- */
-type Stock = "In stock" | "Demo" | "Partial" | "Unused" | "On order";
-const DIRECTORY: [string, string, Stock][] = [
-  ["Component-port graph", "Stable IDs, typed ports", "In stock"],
-  ["Event channel", "Four-field envelope, version 1", "In stock"],
-  ["Persistence", "PostgreSQL, SQLite fallback", "In stock"],
-  ["Visitor presence", "Name + colour origin on presence events", "In stock"],
-  ["Client event handling", "Part events applied in place; joints re-fetch", "In stock"],
-  ["Simulator", "Least-loss heuristic, no hydraulic solver", "Demo"],
-  ["Mesh import", "Stored in one browser only", "Partial"],
-  ["Broker fan-out", "Redis runs, nothing calls it", "Unused"],
-  ["Revisions and sequence", "Absent from the envelope", "On order"],
-  ["Field ownership", "PUT replaces the whole row", "On order"],
-  ["Snapshot and replay", "No reconnect logic", "On order"],
-  ["Authentication", "None; CORS open to all", "On order"],
-  ["Sensor telemetry route", "Designed, not built", "On order"],
+type Built = "Built" | "Partial" | "Planned";
+const STATUS: [string, string, Built][] = [
+  ["Component-port graph", "Stable ids, typed ports, shared catalogue", "Built"],
+  ["Event log", "Envelope v2: per-project sequence, origin, replay after a reconnect", "Built"],
+  ["Revisions", "Every write names the revision it read; stale writes are refused", "Built"],
+  ["Field ownership", "PATCH merges; sensors may write only telemetry fields", "Built"],
+  ["Hydraulic solver", "EPANET 2.2 for liquids, compressible solver for fuel gas", "Built"],
+  ["Fluids", "Water, petroleum liquids, natural gas and LPG, with material rules", "Built"],
+  ["Undo and redo", "Reverses only your own edits; a peer's change raises a conflict", "Built"],
+  ["Presence", "Name and colour on every edit and event", "Built"],
+  ["Persistence", "PostgreSQL, SQLite fallback", "Built"],
+  ["Mesh import", "Stored in this browser only", "Partial"],
+  ["Authentication", "One shared token when PIPELAB_TOKEN is set; no user accounts", "Partial"],
+  ["Sensor telemetry", "Ownership rules in place; no sensors connected yet", "Partial"],
+  ["Fan-out", "In-process hub: one service instance", "Partial"],
+  ["XR clients", "Unity 2022.3: phone AR, HoloLens 2, XREAL One Pro", "Planned"],
 ];
 
 const FACTS: [string, string, string][] = [
   ["6.3", "ms", "Median edit-to-peer time with 50 clients when the event payload is applied directly. Re-fetching instead: 132.8 ms."],
-  ["18", "ms", "To simulate 2,000 parts. Runtime grows near-linearly."],
+  ["0.23", "%", "Worst error of the solver against Darcy-Weisbach solved by hand, over 81 single pipes."],
   ["~50", "parts", "Largest scene that holds 60 FPS on integrated graphics."],
-  ["500/500", "", "Trials that lost an edit made from a stale snapshot. This is why revisions are next."],
+  ["500/500", "", "Trials that lost an edit made from a stale snapshot before revisions were added."],
 ];
 
-export function Directory({ onClose }: { onClose: () => void }) {
+export function BuildStatus({ onClose }: { onClose: () => void }) {
   return (
     <div className="custom-modal" onClick={onClose}>
       <div
@@ -372,8 +370,8 @@ export function Directory({ onClose }: { onClose: () => void }) {
       >
         <header className="directory-head">
           <div>
-            <span className="eyebrow">Store directory</span>
-            <h2 id="directory-title">What is on the shelves</h2>
+            <span className="eyebrow">Build status</span>
+            <h2 id="directory-title">What this version does</h2>
           </div>
           <button className="icon-button" aria-label="Close" onClick={onClose}>
             <X size={16} />
@@ -381,17 +379,15 @@ export function Directory({ onClose }: { onClose: () => void }) {
         </header>
         <table className="directory-table">
           <thead>
-            <tr><th>Department</th><th>In this build</th><th>Stock</th></tr>
+            <tr><th>Area</th><th>In this build</th><th>State</th></tr>
           </thead>
           <tbody>
-            {DIRECTORY.map(([dept, now, stock]) => (
-              <tr key={dept}>
-                <th scope="row">{dept}</th>
+            {STATUS.map(([area, now, state]) => (
+              <tr key={area}>
+                <th scope="row">{area}</th>
                 <td>{now}</td>
                 <td>
-                  <span className={`stock stock-${stock.replace(/\s/g, "").toLowerCase()}`}>
-                    {stock}
-                  </span>
+                  <span className={`state state-${state.toLowerCase()}`}>{state}</span>
                 </td>
               </tr>
             ))}
