@@ -269,6 +269,41 @@ n idle sim simlow
 \newcommand{\fpsIdleTwoHundred}{21}
 \newcommand{\fpsSimTwoHundred}{22}
 \newcommand{\fpsLowTwoHundred}{16}
+\newcommand{\solverPipes}{81}
+\newcommand{\solverWorstPct}{0.23}
+\newcommand{\solverMinRe}{17{,}229}
+\newcommand{\solverMaxRe}{660{,}375}
+\newcommand{\solverSolves}{131}
+\newcommand{\solverResidual}{2\times 10^{-9}}
+\newcommand{\solverSeedFlow}{6.6}
+\newcommand{\solverSeedTap}{37.1}
+\newcommand{\solverSeedValve}{37.1}
+\newcommand{\solverSeedVelocity}{0.20}
+\pgfplotstableread{
+label hpsi epsi hflow eflow
+{Pipe A} 40.0 40.0 40.0 6.6
+{Valve} 38.0 37.1 19.0 6.6
+{Pipe B} 37.0 37.1 37.0 6.6
+{Tap} 35.0 37.1 35.0 6.6
+}\tableSolverSeed
+\newcommand{\solverChainSpread}{100}
+\newcommand{\solverChainTapH}{0}
+\newcommand{\solverChainTapE}{39.2}
+\newcommand{\solverMsHundred}{18}
+\newcommand{\solverMsTwoK}{187}
+\newcommand{\solverMsFive}{7}
+\pgfplotstableread{
+n heuristic epanet
+5 0.066 7.15
+10 0.116 8.30
+25 0.254 9.53
+50 0.512 11.70
+100 1.131 17.93
+250 2.444 28.66
+500 5.532 51.95
+1000 12.021 93.61
+2000 25.020 187.41
+}\tableSolverScaling
 %%% END GENERATED DATA
 
 \begin{document}
