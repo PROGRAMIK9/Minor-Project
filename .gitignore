@@ -7,10 +7,15 @@ __pycache__/
 RESEARCH_PLAN.md
 /images
 # LaTeX build output
-docs/paper/*.aux
-docs/paper/*.log
-docs/paper/*.out
-docs/paper/*.synctex.gz
+docs/*/*.aux
+docs/*/*.log
+docs/*/*.out
+docs/*/*.synctex.gz
 # Local SQLite fallback database
 backend/pipelab.db
 pipelab.db
+docs/*/*.fls
+docs/*/*.fdb_latexmk
+# Compiled PDFs live in releases/ only; the working copy is rebuilt on demand
+docs/*/*.pdf
+!docs/*/releases/**/*.pdf

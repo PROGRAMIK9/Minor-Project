@@ -1,0 +1,8 @@
+{
+  "title": "Toward a Digital Twin of Plumbing Assemblies: Consistent Multi-Client Web3D Editing with an EPANET-Backed Solver",
+  "main": "PipeLab.tex",
+  "venue": "IEEE conference (target)",
+  "include": [
+    "figures"
+  ]
+}

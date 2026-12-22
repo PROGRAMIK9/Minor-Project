@@ -1,0 +1,319 @@
+import { useMemo, useState } from "react";
+import { X } from "lucide-react";
+import { useStore } from "../state/stores";
+import { usePresence } from "../services/presence";
+import { hasVariants, variantFor } from "../domain/materials";
+import { networkFluid } from "../domain/catalog";
+import { download, partsCsv, runLength } from "../domain/reports";
+import type { ComponentEntity } from "../domain/types";
+
+/** Short spec code for a part: type + material + size, e.g. PIP-PVC-DN25. */
+export const specCode = (
+  type: string,
+  material?: string,
+  diameter?: number,
+) => {
+  const t = type === "curved-pipe" ? "ELB" : type.slice(0, 3).toUpperCase();
+  const m = (material ?? "").replace(/\s/g, "").slice(0, 3).toUpperCase();
+  const size = diameter && type !== "tank" ? variantFor(diameter).key : "";
+  return [t, m, size].filter(Boolean).join("-");
+};
+
+/* --------------------------------------------------------------------------
+   Devices: phones and headsets joined to this project. The Unity client
+   names its device in presence; browsers don't, and aren't shown.
+   -------------------------------------------------------------------------- */
+export function useDevices() {
+  const peers = usePresence((s) => s.peers);
+  return useMemo(
+    () => Object.values(peers).filter((p) => p.device).map((p) => p.device as string),
+    [peers],
+  );
+}
+
+/* --------------------------------------------------------------------------
+   Parts list: bill of materials, totals, and the event log with origins.
+   -------------------------------------------------------------------------- */
+const clock = (t: number) =>
+  new Date(t).toLocaleTimeString([], {
+    hour12: false,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+
+export function PartsList({ onClose }: { onClose: () => void }) {
+  const components = useStore((s) => s.components);
+  const connections = useStore((s) => s.connections);
+  const pressure = useStore((s) => s.pressure);
+  const projectId = useStore((s) => s.projectId);
+  const leaks = useStore((s) => s.leaks);
+  const visitor = usePresence((s) => s.visitor);
+  const log = usePresence((s) => s.log);
+  const lines = useMemo(() => {
+    const map = new Map<
+      string,
+      { name: string; spec: string; psi: number; qty: number; code: string; length: number }
+    >();
+    for (const c of components) {
+      const size = hasVariants(c) ? variantFor(c.diameter).key : "vessel";
+      const key = `${c.name}|${c.material}|${size}`;
+      const line = map.get(key);
+      const run = runLength(c);
+      if (line) {
+        line.qty++;
+        line.length += run;
+      } else {
+        map.set(key, {
+          name: c.name,
+          spec: `${c.material} · ${size}`,
+          psi: c.maxPressure,
+          qty: 1,
+          code: specCode(c.type, c.material, c.diameter),
+          length: run,
+        });
+      }
+    }
+    return [...map.values()].sort((a, b) => b.qty - a.qty);
+  }, [components]);
+  const fluid = networkFluid(components);
+  // A tap discharging is normal operation; only leaks and breaks count.
+  const escaping = leaks.filter((l) => l.kind === "leak" || l.kind === "break").length;
+  const totalRun = components.reduce((sum, c) => sum + runLength(c), 0);
+  const weakest = components.reduce<number | null>(
+    (min, c) => (c.type === "tank" ? min : min === null ? c.maxPressure : Math.min(min, c.maxPressure)),
+    null,
+  );
+  return (
+    <aside className="partslist-wrap" role="dialog" aria-label="Parts list">
+      <div className="partslist">
+        <button className="partslist-close" aria-label="Close parts list" onClick={onClose}>
+          <X size={16} />
+        </button>
+        <header>
+          <strong>Parts list</strong>
+          <span>{fluid.name} network · {new Date().toLocaleString()}</span>
+          {visitor && <span>Prepared by {visitor.name}</span>}
+        </header>
+        <hr />
+        <ol className="partslist-lines">
+          {lines.map((l) => (
+            <li key={l.code + l.name}>
+              <span className="qty">{l.qty}×</span>
+              <span className="item">
+                {l.name}
+                <small>
+                  {l.code} · {l.spec}
+                  {l.length > 0 && ` · ${l.length.toFixed(2)} m`}
+                </small>
+              </span>
+              <span className="psi">{l.psi}<small> psi</small></span>
+            </li>
+          ))}
+          {!lines.length && (
+            <li className="empty">No parts yet. Pick one from the parts library.</li>
+          )}
+        </ol>
+        <hr />
+        <dl className="partslist-totals">
+          <div><dt>Parts</dt><dd>{components.length}</dd></div>
+          <div><dt>Joints</dt><dd>{connections.length}</dd></div>
+          <div><dt>Pipe run</dt><dd>{totalRun.toFixed(2)} m</dd></div>
+          <div><dt>Fluid</dt><dd>{fluid.name}</dd></div>
+          <div><dt>Source pressure</dt><dd>{pressure} psi</dd></div>
+          <div><dt>Weakest rating</dt><dd>{weakest ?? "—"} psi</dd></div>
+          {escaping > 0 && (
+            <div className="warn"><dt>Open ports leaking</dt><dd>{escaping}</dd></div>
+          )}
+        </dl>
+        <div className="partslist-actions">
+          <button type="button" className="btn ghost" onClick={() => window.print()}>Print</button>
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={() => download("parts-list.csv", partsCsv(lines), "text/csv")}
+          >
+            Download CSV
+          </button>
+        </div>
+        <hr />
+        <h3>Event log</h3>
+        <ol className="partslist-log">
+          {log.slice(0, 12).map((e) => (
+            <li key={e.id}>
+              <time>{clock(e.at)}</time>
+              <span className="origin">
+                {e.color && <i style={{ background: e.color }} />}
+                {e.origin}
+              </span>
+              <span>{e.type}</span>
+            </li>
+          ))}
+          {!log.length && (
+            <li className="empty">No events yet. Edits and simulations from every visitor appear here.</li>
+          )}
+        </ol>
+        <p className="partslist-note">
+          Every event carries its origin and sequence number; a client that
+          reconnects replays what it missed.
+        </p>
+        <span className="partslist-id">Project {(projectId ?? "offline").toUpperCase()}</span>
+      </div>
+    </aside>
+  );
+}
+
+/* --------------------------------------------------------------------------
+   Build status: what this version does, and what is still partial or planned.
+   -------------------------------------------------------------------------- */
+type Built = "Built" | "Partial" | "Planned";
+const STATUS: [string, string, Built][] = [
+  ["Component-port graph", "Stable ids, typed ports, shared catalogue", "Built"],
+  ["Event log", "Envelope v2: per-project sequence, origin, replay after a reconnect", "Built"],
+  ["Revisions", "Every write names the revision it read; stale writes are refused", "Built"],
+  ["Field ownership", "PATCH merges; sensors may write only telemetry fields", "Built"],
+  ["Hydraulic solver", "EPANET 2.2 for liquids, compressible solver for fuel gas", "Built"],
+  ["Fluids", "Water, petroleum liquids, natural gas and LPG, with material rules", "Built"],
+  ["Undo and redo", "Reverses only your own edits; a peer's change raises a conflict", "Built"],
+  ["Presence", "Name and colour on every edit and event", "Built"],
+  ["Persistence", "PostgreSQL, SQLite fallback", "Built"],
+  ["Mesh import", "Stored in this browser only", "Partial"],
+  ["Authentication", "One shared token when PIPELAB_TOKEN is set; no user accounts", "Partial"],
+  ["Sensor telemetry", "Ownership rules in place; no sensors connected yet", "Partial"],
+  ["Fan-out", "In-process hub: one service instance", "Partial"],
+  ["XR clients", "Unity 2022.3: phone AR, HoloLens 2, XREAL One Pro", "Planned"],
+];
+
+const FACTS: [string, string, string][] = [
+  ["6.3", "ms", "Median edit-to-peer time with 50 clients when the event payload is applied directly. Re-fetching instead: 132.8 ms."],
+  ["0.23", "%", "Worst error of the solver against Darcy-Weisbach solved by hand, over 81 single pipes."],
+  ["~50", "parts", "Largest scene that holds 60 FPS on integrated graphics."],
+  ["500/500", "", "Trials that lost an edit made from a stale snapshot before revisions were added."],
+];
+
+export function BuildStatus({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="custom-modal" onClick={onClose}>
+      <div
+        className="directory"
+        role="dialog"
+        aria-labelledby="directory-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="directory-head">
+          <div>
+            <span className="eyebrow">Build status</span>
+            <h2 id="directory-title">What this version does</h2>
+          </div>
+          <button className="icon-button" aria-label="Close" onClick={onClose}>
+            <X size={16} />
+          </button>
+        </header>
+        <table className="directory-table">
+          <thead>
+            <tr><th>Area</th><th>In this build</th><th>State</th></tr>
+          </thead>
+          <tbody>
+            {STATUS.map(([area, now, state]) => (
+              <tr key={area}>
+                <th scope="row">{area}</th>
+                <td>{now}</td>
+                <td>
+                  <span className={`state state-${state.toLowerCase()}`}>{state}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <h3 className="facts-title">Measured on a single laptop, over loopback</h3>
+        <div className="facts">
+          {FACTS.map(([n, unit, text]) => (
+            <div key={text} className="fact-tag">
+              <b>{n}<small>{unit}</small></b>
+              <p>{text}</p>
+            </div>
+          ))}
+        </div>
+        <p className="directory-foot">
+          From <cite>PipeLab: A Multi-Client Web3D Digital Twin for Fluid
+          Networks</cite> (docs/pipelab). Lab numbers are lower bounds,
+          not field results.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+// ---- Edit conflict ----------------------------------------------------------
+// Shown when a save is refused because someone else changed the part first
+// (HTTP 412). Nothing is overwritten until the visitor picks a version.
+const CONFLICT_FIELDS: { key: keyof ComponentEntity; label: string }[] = [
+  { key: "name", label: "Name" },
+  { key: "open", label: "Valve" },
+  { key: "opening", label: "Opening" },
+  { key: "material", label: "Material" },
+  { key: "diameter", label: "Size" },
+  { key: "fluid", label: "Fluid" },
+  { key: "ageDays", label: "Age" },
+  { key: "position", label: "Position" },
+  { key: "rotation3", label: "Rotation" },
+];
+
+const show = (key: keyof ComponentEntity, value: unknown) => {
+  if (key === "open") return value ? "open" : "closed";
+  if (key === "opening") return `${Math.round(Number(value ?? 1) * 100)}%`;
+  if (key === "ageDays") return `${value ?? 0} days`;
+  if (Array.isArray(value)) return value.map((n) => Number(n).toFixed(2)).join(", ");
+  return String(value ?? "none");
+};
+
+const since = (at: number) => {
+  const s = Math.max(0, Math.round((Date.now() - at) / 1000));
+  return s < 60 ? `${s} s ago` : `${Math.round(s / 60)} min ago`;
+};
+
+export function ConflictTag() {
+  const conflict = useStore((s) => s.conflict);
+  const resolve = useStore((s) => s.resolveConflict);
+  if (!conflict) return null;
+  const { current, mine, by, at } = conflict;
+  const changed = CONFLICT_FIELDS.filter(({ key }) =>
+    JSON.stringify(current[key]) !== JSON.stringify(mine[key])
+  );
+  return (
+    <div className="conflict-tag" role="alertdialog" aria-labelledby="conflict-title">
+      <p className="conflict-eyebrow">
+        Changed by {by} · {since(at)}
+      </p>
+      <h2 id="conflict-title">
+        {current.name} changed while you were editing it
+      </h2>
+      {changed.length > 0
+        ? (
+          <table>
+            <thead>
+              <tr><th /><th>Theirs</th><th>Yours</th></tr>
+            </thead>
+            <tbody>
+              {changed.map(({ key, label }) => (
+                <tr key={key}>
+                  <th scope="row">{label}</th>
+                  <td>{show(key, current[key])}</td>
+                  <td>{show(key, mine[key])}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )
+        : <p className="conflict-note">Both versions now match.</p>}
+      <div className="conflict-actions">
+        <button type="button" onClick={() => resolve("theirs")} autoFocus>
+          Keep theirs
+        </button>
+        <button type="button" className="primary" onClick={() => resolve("mine")}>
+          Save mine over it
+        </button>
+      </div>
+    </div>
+  );
+}

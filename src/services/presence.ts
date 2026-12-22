@@ -1,12 +1,12 @@
 import { create } from "zustand";
-import { projectApi } from "./api";
+import { projectApi, setClientIdentity } from "./api";
 import type { ApiEvent } from "./api";
 
 /**
  * Visitor identity and presence.
  *
- * Every client picks a name and colour at the store entrance. That pair is the
- * client's *origin* (SpatialTwin-IoT, Sec. III): it is attached to presence
+ * Every client picks a name and colour when they join. That pair is the
+ * client's *origin* (PipeLab paper, Sec. III): it is attached to presence
  * events so each view can show who else is in the project and what they hold.
  * Presence rides the existing v1 WebSocket envelope; the service already
  * relays client events to every subscriber, so no backend change is needed.
@@ -21,6 +21,8 @@ export interface Visitor {
 export interface Peer extends Visitor {
   selected: string | null;
   seenAt: number;
+  /** Set by the Unity client: "HoloLens 2", "XREAL One Pro", "Phone". Absent for browsers. */
+  device?: string;
 }
 
 export interface TwinEvent {
@@ -32,12 +34,12 @@ export interface TwinEvent {
 }
 
 export const VISITOR_COLORS = [
-  { name: "Price tag", hex: "#FFD21F" },
-  { name: "Aisle blue", hex: "#1D3BFF" },
-  { name: "Sale red", hex: "#E8322A" },
-  { name: "Produce green", hex: "#14A05A" },
+  { name: "Signal yellow", hex: "#FFD21F" },
+  { name: "Ultramarine", hex: "#1D3BFF" },
+  { name: "Alarm red", hex: "#E8322A" },
+  { name: "Flow green", hex: "#14A05A" },
   { name: "Bubblegum", hex: "#FF7AC6" },
-  { name: "Barcode black", hex: "#0E1012" },
+  { name: "Ink black", hex: "#0E1012" },
 ];
 
 const STORAGE_KEY = "pipelab.visitor";
@@ -88,8 +90,25 @@ type PresenceState = {
 
 let seq = 0;
 
+/**
+ * No sign-in: each browser gets an anonymous identity on first visit. The sync
+ * protocol needs it to tell its own edits from others' (X-Client-Id); nobody is
+ * asked for a name.
+ */
+const ensureVisitor = (): Visitor => {
+  const existing = readVisitor();
+  if (existing) return existing;
+  const visitor = { id: newId(), name: "Web editor", color: "#1D3BFF" };
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(visitor));
+  } catch {
+    /* private mode: an id for this session only */
+  }
+  return visitor;
+};
+
 export const usePresence = create<PresenceState>((set, get) => ({
-  visitor: readVisitor(),
+  visitor: ensureVisitor(),
   peers: {},
   log: [],
   projectId: null,
@@ -127,7 +146,7 @@ export const usePresence = create<PresenceState>((set, get) => ({
     const peers = { ...get().peers };
     const known = peers[payload.id];
     if (event.type === "presence_leave") {
-      if (known) get().record("left the store", known.name, known.color);
+      if (known?.device) get().record(`${known.device} disconnected`, known.name, known.color);
       delete peers[payload.id];
       set({ peers });
       return;
@@ -139,10 +158,13 @@ export const usePresence = create<PresenceState>((set, get) => ({
       color: String(payload.color),
       selected: payload.selected ?? null,
       seenAt: Date.now(),
+      ...(payload.device ? { device: String(payload.device).slice(0, 24) } : {}),
     };
     set({ peers });
     if (!known) {
-      get().record("entered the store", peers[payload.id].name, peers[payload.id].color);
+      const peer = peers[payload.id];
+      // Only devices are worth a line in the log; another browser tab is not news.
+      if (peer.device) get().record(`${peer.device} connected`, peer.name, peer.color);
       // Answer so the newcomer learns about us without waiting a heartbeat.
       get().announce();
     }
@@ -162,6 +184,16 @@ export const usePresence = create<PresenceState>((set, get) => ({
     }
   },
 }));
+
+// Every write carries who made it. Before the visitor enters a name, writes are
+// still attributed to a stable per-tab id rather than to nobody.
+const tabId = `tab-${newId()}`;
+const syncIdentity = (visitor: Visitor | null) =>
+  setClientIdentity(visitor?.id ?? tabId, visitor?.name ?? "");
+syncIdentity(usePresence.getState().visitor);
+usePresence.subscribe((state, previous) => {
+  if (state.visitor !== previous.visitor) syncIdentity(state.visitor);
+});
 
 /** Heartbeat + expiry loop. Returns a cleanup function. */
 export function startPresenceLoop() {

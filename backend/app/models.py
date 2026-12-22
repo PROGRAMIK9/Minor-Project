@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import Boolean, Float, ForeignKey, JSON, String, Text
+from sqlalchemy import Boolean, Float, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
 
@@ -15,6 +15,8 @@ class Project(Base):
     id: Mapped[str] = mapped_column(String, primary_key=True, default=uid)
     name: Mapped[str] = mapped_column(String, default='Untitled system')
     source_pressure: Mapped[float] = mapped_column(Float, default=40)
+    # Last event sequence number issued for this project (monotonic, per project).
+    seq: Mapped[int] = mapped_column(Integer, default=0, server_default='0')
     components: Mapped[list['ProjectComponent']] = relationship(cascade='all, delete-orphan')
     connections: Mapped[list['Connection']] = relationship(cascade='all, delete-orphan')
 
@@ -36,6 +38,10 @@ class ProjectComponent(Base):
     opening: Mapped[float] = mapped_column(Float, default=1)
     ports: Mapped[list] = mapped_column(JSON, default=list)
     properties: Mapped[dict] = mapped_column(JSON, default=dict)
+    # Bumped on every write; clients send it back in If-Match (RFC 9110).
+    revision: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
+    # Who wrote the current revision: {client_id, kind, name}.
+    origin: Mapped[dict] = mapped_column(JSON, default=dict)
 
 class Connection(Base):
     __tablename__ = 'connections'
@@ -74,6 +80,18 @@ class SimulationEvent(Base):
     id: Mapped[str] = mapped_column(String, primary_key=True, default=uid)
     project_id: Mapped[str] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'))
     event_type: Mapped[str] = mapped_column(String)
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+
+class ProjectEvent(Base):
+    """Ordered, persisted event log: lets a client that reconnects replay what it missed."""
+    __tablename__ = 'project_events'
+    __table_args__ = (UniqueConstraint('project_id', 'seq', name='uq_project_event_seq'),)
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=uid)
+    project_id: Mapped[str] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    type: Mapped[str] = mapped_column(String)
+    origin: Mapped[dict] = mapped_column(JSON, default=dict)
+    ts: Mapped[float] = mapped_column(Float)
     payload: Mapped[dict] = mapped_column(JSON, default=dict)
 
 class Failure(Base):

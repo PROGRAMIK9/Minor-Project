@@ -1,3 +1,4 @@
+import { ResultsLegend, ViewSwitch } from "./ResultsView";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -5,11 +6,11 @@ import {
   AlertTriangle,
   BarChart3,
   BookOpen,
-  Box,
-  ChevronDown,
   CircleHelp,
   Expand,
   Gauge,
+  Glasses,
+  ShieldCheck,
   Grid2X2,
   Layers3,
   Link2,
@@ -24,16 +25,20 @@ import {
   RotateCw,
   Ruler,
   Scan,
-  ShoppingCart,
+  ListChecks,
   Shrink,
   SlidersHorizontal,
   Trash2,
   Wrench,
+  Redo2,
+  Undo2,
   X,
   Zap,
 } from "lucide-react";
 import NetworkScene from "../scene/NetworkScene";
-import { catalog } from "../domain/catalog";
+import DeviceDialog from "./DeviceDialog";
+import PartIcon from "./PartIcon";
+import { catalog, FLUID_GROUPS, fluidFor, fluids, networkFluid } from "../domain/catalog";
 import {
   hasVariants,
   MATERIALS,
@@ -47,23 +52,12 @@ import type { ComponentType } from "../domain/types";
 import { listStoredAssets } from "../services/assetStorage";
 import { startPresenceLoop, usePresence } from "../services/presence";
 import {
-  Barcode,
-  Directory,
-  Gate,
-  PresenceStack,
-  Receipt,
-  skuFor,
-  Ticker,
-} from "./Supermarket";
-
-const icons: Record<ComponentType, string> = {
-  pipe: "━",
-  "curved-pipe": "╰",
-  valve: "◉",
-  tap: "⌁",
-  tank: "▤",
-  custom: "◇",
-};
+  BuildStatus,
+  ConflictTag,
+  PartsList,
+  specCode,
+  useDevices,
+} from "./Panels";
 
 type Workflow = "build" | "simulate" | "diagnose" | "repair";
 type InspectorTab = "configure" | "status" | "transform";
@@ -89,6 +83,10 @@ const HELP: [string, string][] = [
   ["X / Y / Z", "Lock movement to an axis"],
   ["Arrow keys · W / S", "Nudge selection"],
   ["Delete", "Remove selection"],
+  ["Ctrl+D", "Duplicate selection"],
+  ["Ctrl+C / Ctrl+V", "Copy and paste a part"],
+  ["Ctrl+Z", "Undo my last edit"],
+  ["Ctrl+Shift+Z", "Redo"],
   ["Esc", "Cancel placement"],
 ];
 
@@ -148,10 +146,11 @@ export default function App() {
   const [customPressure, setCustomPressure] = useState(100);
   const [customAgeDays, setCustomAgeDays] = useState(0);
   const [customFile, setCustomFile] = useState<File | null>(null);
-  const visitor = usePresence((s) => s.visitor);
-  const [gateOpen, setGateOpen] = useState(false);
+  const devices = useDevices();
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [directoryOpen, setDirectoryOpen] = useState(false);
+  const [deviceOpen, setDeviceOpen] = useState(false);
+  const projectId = useStore((s) => s.projectId);
   const selected = components.find((c) => c.id === selectedId);
   const exploded = explode > 0;
 
@@ -197,6 +196,37 @@ export default function App() {
     ).catch(() => {});
   }, [initialize]);
   useEffect(() => startPresenceLoop(), []);
+  const capOpenPorts = useStore((s) => s.capOpenPorts);
+  const undo = useStore((s) => s.undo);
+  const redo = useStore((s) => s.redo);
+  const undoLabel = useStore((s) => s.past[s.past.length - 1]?.label);
+  const redoLabel = useStore((s) => s.future[s.future.length - 1]?.label);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable]")) return;
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const key = e.key.toLowerCase();
+      const store = useStore.getState();
+      if (key === "d" && store.selected) {
+        e.preventDefault();
+        store.duplicate(store.selected);
+      } else if (key === "c" && store.selected && !window.getSelection()?.toString()) {
+        store.copy(store.selected);
+      } else if (key === "v" && store.clipboard) {
+        e.preventDefault();
+        store.paste();
+      } else if (key === "z" && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+      } else if ((key === "z" && e.shiftKey) || key === "y") {
+        e.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [undo, redo]);
   useEffect(() => {
     usePresence.getState().announce(selectedId);
   }, [selectedId]);
@@ -243,7 +273,7 @@ export default function App() {
     setTab("repair");
   };
   const status = apiStatus === "connected"
-    ? { label: "Synced", tone: "ok" }
+    ? { label: devices.length ? `Synced · ${devices.join(", ")}` : "Synced", tone: "ok" }
     : apiStatus === "connecting"
     ? { label: "Connecting…", tone: "pending" }
     : { label: "Offline · local only", tone: "error" };
@@ -254,30 +284,34 @@ export default function App() {
 
   return (
     <main className="app-shell">
-      <Ticker />
       <header className="topbar">
         <div className="brand">
           <strong>PipeLab</strong>
-          <small>Supermarket</small>
+          <small>Simulation</small>
         </div>
-        <button className="project-name" title="Project">
-          Untitled system <ChevronDown size={14} />
-        </button>
+        <span className="project-name">Untitled system</span>
         <div className="top-actions">
-          <PresenceStack onEditSelf={() => setGateOpen(true)} />
           <button
-            className="btn ghost store-btn"
-            onClick={() => setDirectoryOpen(true)}
-            title="What is built and what is on order"
+            className="btn ghost device-btn"
+            onClick={() => setDeviceOpen(true)}
+            title="Join this project from a phone, HoloLens 2 or XREAL One Pro"
           >
-            <BookOpen size={15} /> <span>Directory</span>
+            <Glasses size={15} /> <span>On device</span>
           </button>
           <button
-            className={`btn cart-btn ${receiptOpen ? "active" : ""}`}
+            className="btn ghost status-btn"
+            onClick={() => setDirectoryOpen(true)}
+            title="What this version does, and what is still planned"
+          >
+            <BookOpen size={15} /> <span>Status</span>
+          </button>
+          <button
+            className={`btn list-btn ${receiptOpen ? "active" : ""}`}
             onClick={() => setReceiptOpen(!receiptOpen)}
             aria-expanded={receiptOpen}
+            title="Parts list and event log"
           >
-            <ShoppingCart size={15} /> <span>Cart</span>
+            <ListChecks size={15} /> <span>Parts list</span>
             <b>{components.length}</b>
           </button>
           <span
@@ -323,20 +357,20 @@ export default function App() {
 
       <div className="workspace">
         <aside className="tool-rail panel">
-          <span className="eyebrow">Aisles</span>
+          <span className="eyebrow">Steps</span>
           <nav className="mode-tabs">
             {([
               ["build", Grid2X2, "Build"],
               ["simulate", Activity, "Simulate"],
               ["diagnose", AlertTriangle, "Diagnose"],
               ["repair", Wrench, "Repair"],
-            ] as const).map(([id, Icon, label], aisle) => (
+            ] as const).map(([id, Icon, label], step) => (
               <button
                 key={id}
                 className={tab === id ? "active" : ""}
                 onClick={() => setTab(id)}
               >
-                <span className="aisle-no" aria-hidden="true">{aisle + 1}</span>
+                <span className="step-no" aria-hidden="true">{step + 1}</span>
                 <Icon size={16} /> {label}
                 {id === "diagnose" && diagnostic.rootCause && (
                   <i className="tab-alert" />
@@ -404,6 +438,24 @@ export default function App() {
               >
                 <MousePointer2 size={14} /> Select
               </button>
+              <button
+                className="btn ghost icon-only"
+                aria-label={undoLabel ? `Undo ${undoLabel.toLowerCase()}` : "Nothing to undo"}
+                title={undoLabel ? `Undo ${undoLabel.toLowerCase()} (Ctrl+Z)` : "Nothing to undo"}
+                disabled={!undoLabel}
+                onClick={undo}
+              >
+                <Undo2 size={14} />
+              </button>
+              <button
+                className="btn ghost icon-only"
+                aria-label={redoLabel ? `Redo ${redoLabel.toLowerCase()}` : "Nothing to redo"}
+                title={redoLabel ? `Redo ${redoLabel.toLowerCase()} (Ctrl+Shift+Z)` : "Nothing to redo"}
+                disabled={!redoLabel}
+                onClick={redo}
+              >
+                <Redo2 size={14} />
+              </button>
               {selected && !exploded && (
                 <div className="segmented" title="Lock drag movement to an axis">
                   <Move3D size={13} />
@@ -444,6 +496,7 @@ export default function App() {
               )}
             </ToolGroup>
             <ToolGroup label="View">
+              <ViewSwitch />
               <button
                 className={`btn ghost ${exploded ? "active" : ""}`}
                 title="Exploded view: pull the assembly apart"
@@ -539,6 +592,17 @@ export default function App() {
               >
                 <Layers3 size={14} /> Align
               </button>
+              <button
+                className="btn ghost"
+                title="Fit an end cap on every open port, so none can leak"
+                disabled={exploded}
+                onClick={() => {
+                  const n = capOpenPorts();
+                  flash(n ? `Capped ${n} open port${n === 1 ? "" : "s"}` : "No open ports to cap");
+                }}
+              >
+                <ShieldCheck size={14} /> Cap ports
+              </button>
             </ToolGroup>
           </div>
 
@@ -569,6 +633,8 @@ export default function App() {
               </div>
             )}
             {apiError && <div className="api-error">{apiError}</div>}
+            <ResultsLegend />
+            <ConflictTag />
           </div>
 
           <footer className="status-strip">
@@ -594,7 +660,7 @@ export default function App() {
               <>
                 <div className="inspector-head">
                   <div className={`object-preview ${selected.type}`}>
-                    {icons[selected.type]}
+                    <PartIcon type={selected.type} size={30} />
                   </div>
                   <div className="inspector-title">
                     <h2>{selected.name}</h2>
@@ -611,10 +677,9 @@ export default function App() {
                 </div>
                 <div className="product-label">
                   <div className="product-sku">
-                    <Barcode value={skuFor(selected.type, selected.material, selected.diameter)} />
-                    <span>{skuFor(selected.type, selected.material, selected.diameter)}</span>
+                    <span>{specCode(selected.type, selected.material, selected.diameter)}</span>
                   </div>
-                  <div className="price-tag">
+                  <div className="spec-card">
                     <small>Rated</small>
                     <b>{selected.maxPressure}</b>
                     <small>psi</small>
@@ -739,19 +804,31 @@ export default function App() {
                     <div className="field-pair">
                       <section className="field">
                         <label className="field-label" htmlFor="fluid">
-                          Fluid
+                          {selected.type === "tank" ? "Fluid in the network" : "Carries"}
                         </label>
-                        <select
-                          id="fluid"
-                          className="input"
-                          value={selected.fluid ?? "Fresh water"}
-                          onChange={(e) => setFluid(selected.id, e.target.value)}
-                        >
-                          <option>Fresh water</option>
-                          <option>Hard water</option>
-                          <option>Salt water</option>
-                          <option>Waste water</option>
-                        </select>
+                        {selected.type === "tank"
+                          ? (
+                            <select
+                              id="fluid"
+                              className="input"
+                              value={fluidFor(selected.fluid).name}
+                              onChange={(e) => setFluid(selected.id, e.target.value)}
+                            >
+                              {FLUID_GROUPS.map((group) => (
+                                <optgroup key={group} label={group}>
+                                  {fluids.filter((f) => f.group === group).map((f) => (
+                                    <option key={f.name} value={f.name}>{f.name}</option>
+                                  ))}
+                                </optgroup>
+                              ))}
+                            </select>
+                          )
+                          : (
+                            <output id="fluid" className="input readonly" title="Set on the source tank">
+                              {networkFluid(components).name}
+                              <small> · set at the tank</small>
+                            </output>
+                          )}
                       </section>
                       <section className="field">
                         <label className="field-label" htmlFor="age">
@@ -775,7 +852,7 @@ export default function App() {
                   <div className="tab-panel">
                     <p className="owner-note">
                       <span className="owner sensor">Sensor fields</span>
-                      Simulated for now. An ESP32 flow sensor will own these
+                      Simulated for now. A flow sensor will own these
                       once the telemetry tier is built.
                     </p>
                     <div className="metrics">
@@ -814,6 +891,15 @@ export default function App() {
                       <p className="hint">
                         Run the simulation to update live values.
                       </p>
+                    )}
+                    {running && (selected.statusReasons?.length ?? 0) > 0 && (
+                      <ul className="status-reasons" aria-label="Why this status">
+                        {selected.statusReasons!.map((r) => (
+                          <li key={r.kind + r.text} className={r.level}>
+                            <b>{r.level === "failed" ? "Fails" : "Warning"}</b> {r.text}
+                          </li>
+                        ))}
+                      </ul>
                     )}
                     <label className="field-label">
                       Ports · {selected.ports.length}
@@ -927,7 +1013,7 @@ export default function App() {
 
       <section className="inventory-dock">
         <div className="dock-heading">
-          <span className="eyebrow">Shelf</span>
+          <span className="eyebrow">Parts library</span>
           <strong>
             Parts{" "}
             <small>
@@ -935,6 +1021,9 @@ export default function App() {
                 customAssets.length}
             </small>
           </strong>
+          <span className="dock-hint">
+            Pick a part, point at an open pipe end and click. It snaps on.
+          </span>
           <input
             className="input dock-search"
             aria-label="Search parts"
@@ -964,17 +1053,10 @@ export default function App() {
               title={`${c.name} — ${String(c.properties.description ?? "")}`}
             >
               <b>{i + 1}</b>
-              <span className={`slot-model ${c.type}`}>{icons[c.type]}</span>
-              <span className="shelf-tag">
+              <span className="slot-model"><PartIcon type={c.type} /></span>
+              <span className="part-chip">
                 <small>{c.name}</small>
-                <em>
-                  {String(c.properties.maxPressure ?? "")}
-                  <i>psi</i>
-                </em>
-                <Barcode
-                  value={skuFor(c.type, String(c.properties.material ?? ""))}
-                  height={10}
-                />
+                <em>{String(c.properties.maxPressure ?? "")} psi</em>
               </span>
             </button>
           ))}
@@ -992,22 +1074,13 @@ export default function App() {
               title={`${asset.name} — ${asset.description}`}
             >
               <b>{groups.length + i + 1}</b>
-              <span className="slot-model">
-                <Box size={19} />
-              </span>
-              <span className="shelf-tag">
+              <span className="slot-model"><PartIcon type="custom" /></span>
+              <span className="part-chip">
                 <small>{asset.name}</small>
-                <em>
-                  {asset.maxPressure}
-                  <i>psi</i>
-                </em>
-                <Barcode value={asset.id.slice(0, 8)} height={10} />
+                <em>{asset.maxPressure} psi</em>
               </span>
             </button>
           ))}
-          <span className="dock-hint">
-            Pick a part off the shelf, point at an open pipe end and click. It snaps on.
-          </span>
         </div>
       </section>
 
@@ -1217,11 +1290,9 @@ export default function App() {
         </div>
       )}
       {notice && <div className="toast">{notice}</div>}
-      {receiptOpen && <Receipt onClose={() => setReceiptOpen(false)} />}
-      {directoryOpen && <Directory onClose={() => setDirectoryOpen(false)} />}
-      {(!visitor || gateOpen) && (
-        <Gate onClose={visitor ? () => setGateOpen(false) : undefined} />
-      )}
+      {receiptOpen && <PartsList onClose={() => setReceiptOpen(false)} />}
+      {directoryOpen && <BuildStatus onClose={() => setDirectoryOpen(false)} />}
+      {deviceOpen && <DeviceDialog projectId={projectId} onClose={() => setDeviceOpen(false)} />}
     </main>
   );
 }

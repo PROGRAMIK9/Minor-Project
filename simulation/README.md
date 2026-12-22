@@ -1,7 +1,6 @@
 # Simulation and benchmark harness
 
-The scripts behind every number in the SpatialTwin-IoT paper
-([`docs/paper`](../docs/paper)). Each experiment writes CSV files to a results
+The scripts behind every number in the papers under [`docs/`](../docs/PUBLICATIONS.md). Each experiment writes CSV files to a results
 folder. `to_pgfplots.py` then copies those values into the generated data block
 of the paper, so the text and figures cannot drift from the data.
 
@@ -34,7 +33,8 @@ python simulation/bench_bundle.py dist simulation/results
 python simulation/bench_render.py simulation/results
 
 # Write the numbers into the paper
-python simulation/to_pgfplots.py simulation/results docs/paper/Minor_Project.tex
+python simulation/to_pgfplots.py simulation/results docs/pipelab/PipeLab.tex
+python simulation/to_pgfplots.py simulation/results docs/spatialtwin-xr/SpatialTwin-XR.tex
 ```
 
 ## Note on `results/`

@@ -1,4 +1,4 @@
-"""Write measured results into the generated block of Minor_Project.tex.
+"""Write measured results into the generated block of a paper (docs/*/*.tex).
 
 Every plotted point and every number quoted in the text comes from a macro or
 table defined here, so the paper cannot drift from results/*.csv. The block sits
@@ -152,11 +152,41 @@ else:
     table('tableFrames', ['n', 'idle', 'sim', 'simlow'], [['nan', 'nan', 'nan', 'nan']])
     macro('framesMissing', '1')
 
+# E8: the EPANET-backed solver (bench_solver.py).
+if (results / 'e8_analytic.csv').exists():
+    analytic = rows('e8_analytic.csv')
+    macro('solverPipes', len(analytic))
+    macro('solverWorstPct', num(100 * max(float(r['rel_error']) for r in analytic), 2))
+    macro('solverMinRe', whole(min(float(r['reynolds']) for r in analytic)))
+    macro('solverMaxRe', whole(max(float(r['reynolds']) for r in analytic)))
+    balance = rows('e8_balance.csv')
+    macro('solverSolves', len(balance))
+    worst = max(float(r['max_residual_lpm']) for r in balance)
+    mantissa, exponent = f'{worst:.0e}'.split('e')
+    macro('solverResidual', f'{mantissa}\\times 10^{{{int(exponent)}}}')
+    seed = {r['id']: r for r in rows('e8_seed.csv')}
+    macro('solverSeedFlow', num(seed['tap-main']['epanet_lpm']))
+    macro('solverSeedTap', num(seed['tap-main']['epanet_psi']))
+    macro('solverSeedValve', num(seed['valve-main']['epanet_psi']))
+    macro('solverSeedVelocity', num(seed['pipe-upper']['epanet_velocity'], 2))
+    table('tableSolverSeed', ['label', 'hpsi', 'epsi', 'hflow', 'eflow'],
+          [[f"{{{LABELS[cid]}}}", num(r['heuristic_psi']), num(r['epanet_psi']), num(r['heuristic_flow']),
+            num(r['epanet_lpm'])] for cid, r in seed.items() if cid != 'tank-main'])
+    chains = {int(r['n']): r for r in rows('e8_chains.csv')}
+    macro('solverChainSpread', num(100 * max(float(r['heuristic_flow_spread']) for r in chains.values()), 0))
+    macro('solverChainTapH', num(chains[100]['heuristic_tap_psi'], 0))
+    macro('solverChainTapE', num(chains[100]['epanet_tap_psi'], 1))
+    macro('solverMsHundred', num(chains[100]['epanet_ms'], 0))
+    macro('solverMsTwoK', num(chains[2000]['epanet_ms'], 0))
+    macro('solverMsFive', num(chains[5]['epanet_ms'], 0))
+    table('tableSolverScaling', ['n', 'heuristic', 'epanet'],
+          [[n, num(r['heuristic_ms'], 3), num(r['epanet_ms'], 2)] for n, r in sorted(chains.items())])
+
 source = tex.read_text()
 # Anything the text cites that has not been measured prints as a visible marker.
 defined = {d for d in re.findall(r'\\newcommand\{\\(\w+)\}', '\n'.join(out))}
 body = re.sub(re.escape(BEGIN) + r'.*?' + re.escape(END), '', source, flags=re.S)
-cited = set(re.findall(r'\\((?:fan|fps|churn|bundle|gpu)[A-Za-z]+)', body))
+cited = set(re.findall(r'\\((?:fan|fps|churn|bundle|gpu|solver)[A-Za-z]+)', body))
 for name in sorted(cited - defined):
     macro(name, r'\textbf{[pending]}')
 block = '\n'.join(out)

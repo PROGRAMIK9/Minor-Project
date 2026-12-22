@@ -26,8 +26,14 @@ def write(name, header, rows):
         writer.writerows(rows)
 
 
+# E1 and E2 measure the first version, so they pin the original heuristic;
+# bench_solver.py (E8) measures the EPANET solver.
+SOLVER = 'heuristic'
+
+
 def simulate(pressure, components=None):
-    return run_simulation([flatten(c) for c in components or seed_components()], seed_connections(), pressure)
+    return run_simulation([flatten(c) for c in components or seed_components()], seed_connections(), pressure,
+                          solver=SOLVER)
 
 
 # E1a: profile along the path at the default source pressure.
@@ -72,7 +78,7 @@ for n in SIZES:
     for _ in range(repeats):
         fresh = copy.deepcopy(parts)
         start = time.perf_counter_ns()
-        run_simulation(fresh, edges, 40)
+        run_simulation(fresh, edges, 40, solver=SOLVER)
         samples.append((time.perf_counter_ns() - start) / 1e6)
     samples.sort()
     rows.append([n, repeats, statistics.median(samples), samples[int(.95 * (len(samples) - 1))], samples[0]])

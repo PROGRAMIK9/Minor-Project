@@ -1,0 +1,8 @@
+{
+  "title": "SpatialTwin-XR: One Consistent Digital Twin of Fluid Assemblies Across Web, Sensor, and Extended-Reality Clients",
+  "main": "SpatialTwin-XR.tex",
+  "venue": "IEEE Access (target)",
+  "include": [
+    "EXTENSION.md"
+  ]
+}

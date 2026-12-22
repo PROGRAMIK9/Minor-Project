@@ -1,0 +1,15 @@
+{
+  "name": "PipeLab.AR",
+  "rootNamespace": "PipeLab.AR",
+  "references": ["PipeLab.Core", "PipeLab.Runtime", "Unity.XR.ARFoundation", "Unity.XR.ARSubsystems", "Unity.XR.CoreUtils"],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "autoReferenced": true,
+  "defineConstraints": ["PIPELAB_ARF"],
+  "versionDefines": [
+    { "name": "com.unity.xr.arfoundation", "expression": "5.0.0", "define": "PIPELAB_ARF" }
+  ],
+  "noEngineReferences": false
+}

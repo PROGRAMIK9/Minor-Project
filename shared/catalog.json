@@ -1,0 +1,696 @@
+{
+  "$comment": "Single source of truth for parts, materials and sizes. Read by src/domain (TypeScript), backend/app/catalog.py (Python) and the Unity client. Port vectors default to the sign of the port position; diameters default to portDiameter.",
+  "version": 1,
+  "portDiameter": 0.25,
+  "referenceDiameter": 0.025,
+  "parts": [
+    {
+      "type": "pipe",
+      "name": "PVC Pipe",
+      "category": "Pipe",
+      "model": "pipe",
+      "ports": [
+        {
+          "id": "inlet",
+          "position": [
+            -1,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "outlet",
+          "position": [
+            1,
+            0,
+            0
+          ]
+        }
+      ],
+      "properties": {
+        "material": "PVC",
+        "maxPressure": 70,
+        "diameter": 0.25,
+        "length": 2,
+        "description": "Straight hollow tube that carries water between two fittings.",
+        "pressureLoss": 2,
+        "minorLoss": 0
+      }
+    },
+    {
+      "type": "curved-pipe",
+      "name": "90\u00b0 Elbow",
+      "category": "Pipe",
+      "model": "elbow",
+      "ports": [
+        {
+          "id": "inlet",
+          "position": [
+            -0.62,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "outlet",
+          "position": [
+            0,
+            0,
+            -0.62
+          ]
+        }
+      ],
+      "properties": {
+        "material": "PVC",
+        "maxPressure": 70,
+        "diameter": 0.25,
+        "length": 1.2,
+        "description": "A quarter turn elbow routes the pipe around a corner.",
+        "pressureLoss": 2,
+        "minorLoss": 1.5
+      }
+    },
+    {
+      "type": "valve",
+      "name": "Ball Valve",
+      "category": "Valve",
+      "model": "valve",
+      "ports": [
+        {
+          "id": "inlet",
+          "position": [
+            -0.39,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "outlet",
+          "position": [
+            0.39,
+            0,
+            0
+          ]
+        }
+      ],
+      "properties": {
+        "material": "Brass",
+        "maxPressure": 150,
+        "opening": 1,
+        "description": "Opens or stops flow through a line.",
+        "pressureLoss": 1,
+        "minorLoss": 0.05
+      }
+    },
+    {
+      "type": "tap",
+      "name": "Outlet Tap",
+      "category": "Device",
+      "model": "tap",
+      "ports": [
+        {
+          "id": "inlet",
+          "position": [
+            -0.5,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "outlet",
+          "position": [
+            0.34,
+            0,
+            0.23
+          ]
+        }
+      ],
+      "properties": {
+        "material": "Chrome",
+        "maxPressure": 120,
+        "description": "A terminal outlet that releases water from the network.",
+        "pressureLoss": 0,
+        "minorLoss": 2.0
+      }
+    },
+    {
+      "type": "tank",
+      "name": "Pressure Tank",
+      "category": "Source",
+      "model": "tank",
+      "ports": [
+        {
+          "id": "inlet",
+          "position": [
+            0.59,
+            0,
+            1
+          ]
+        }
+      ],
+      "properties": {
+        "material": "Steel",
+        "maxPressure": 200,
+        "pressure": 40,
+        "description": "Pressurized water source for the network.",
+        "pressureLoss": 0,
+        "minorLoss": 0.5
+      }
+    },
+    {
+      "type": "tee",
+      "name": "Equal Tee",
+      "category": "Fitting",
+      "model": "tee",
+      "ports": [
+        {
+          "id": "inlet",
+          "position": [
+            -0.45,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "outlet",
+          "position": [
+            0.45,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "branch",
+          "position": [
+            0,
+            0,
+            -0.45
+          ]
+        }
+      ],
+      "properties": {
+        "material": "PVC",
+        "maxPressure": 70,
+        "diameter": 0.25,
+        "description": "Splits one line into two, or joins two into one.",
+        "pressureLoss": 2,
+        "minorLoss": 0.9,
+        "branchLoss": 2.0
+      }
+    },
+    {
+      "type": "check-valve",
+      "name": "Check Valve",
+      "category": "Valve",
+      "model": "check-valve",
+      "ports": [
+        {
+          "id": "inlet",
+          "position": [
+            -0.4,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "outlet",
+          "position": [
+            0.4,
+            0,
+            0
+          ]
+        }
+      ],
+      "properties": {
+        "material": "Brass",
+        "maxPressure": 150,
+        "description": "Lets water through from inlet to outlet only; stops backflow.",
+        "pressureLoss": 2,
+        "minorLoss": 2.0
+      }
+    },
+    {
+      "type": "flow-meter",
+      "name": "Flow Meter",
+      "category": "Instrument",
+      "model": "flow-meter",
+      "ports": [
+        {
+          "id": "inlet",
+          "position": [
+            -0.42,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "outlet",
+          "position": [
+            0.42,
+            0,
+            0
+          ]
+        }
+      ],
+      "properties": {
+        "material": "Brass",
+        "maxPressure": 150,
+        "description": "Reads the flow through the line. Its reading will come from a sensor once one is connected.",
+        "pressureLoss": 0.5,
+        "minorLoss": 0.5
+      }
+    },
+    {
+      "type": "pressure-gauge",
+      "name": "Pressure Gauge",
+      "category": "Instrument",
+      "model": "pressure-gauge",
+      "ports": [
+        {
+          "id": "inlet",
+          "position": [
+            -0.3,
+            0,
+            0
+          ]
+        }
+      ],
+      "properties": {
+        "material": "Brass",
+        "maxPressure": 200,
+        "description": "Reads the pressure where it is fitted. Sealed: it does not leak when left unconnected.",
+        "pressureLoss": 0,
+        "minorLoss": 0
+      }
+    },
+    {
+      "type": "cap",
+      "name": "End Cap",
+      "category": "Fitting",
+      "model": "cap",
+      "ports": [
+        {
+          "id": "inlet",
+          "position": [
+            -0.12,
+            0,
+            0
+          ]
+        }
+      ],
+      "properties": {
+        "material": "PVC",
+        "maxPressure": 70,
+        "description": "Seals an open pipe end.",
+        "pressureLoss": 0,
+        "minorLoss": 0
+      }
+    },
+    {
+      "type": "custom",
+      "name": "Custom object",
+      "category": "Custom",
+      "model": "custom",
+      "ports": [
+        {
+          "id": "inlet",
+          "position": [
+            -1,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "outlet",
+          "position": [
+            1,
+            0,
+            0
+          ]
+        }
+      ],
+      "properties": {
+        "material": "Steel",
+        "maxPressure": 100,
+        "diameter": 0.25,
+        "length": 1,
+        "description": "A user-defined inline component.",
+        "pressureLoss": 2,
+        "minorLoss": 2.0
+      }
+    }
+  ],
+  "materials": [
+    {
+      "name": "PVC",
+      "color": "#dfe6e3",
+      "metalness": 0,
+      "roughness": 0.55,
+      "opacity": 1,
+      "basePressure": 70,
+      "hazenWilliamsC": 150,
+      "family": "plastic",
+      "modulusGPa": 3.0,
+      "absoluteRoughness": 1.5e-06
+    },
+    {
+      "name": "Copper",
+      "color": "#c27a4e",
+      "metalness": 0.95,
+      "roughness": 0.28,
+      "opacity": 1,
+      "basePressure": 200,
+      "hazenWilliamsC": 140,
+      "family": "copper",
+      "modulusGPa": 117,
+      "absoluteRoughness": 1.5e-06
+    },
+    {
+      "name": "Brass",
+      "color": "#d9b25a",
+      "metalness": 0.9,
+      "roughness": 0.3,
+      "opacity": 1,
+      "basePressure": 150,
+      "hazenWilliamsC": 130,
+      "family": "copper",
+      "modulusGPa": 100,
+      "absoluteRoughness": 1.5e-06
+    },
+    {
+      "name": "Steel",
+      "color": "#9aa7ab",
+      "metalness": 0.85,
+      "roughness": 0.38,
+      "opacity": 1,
+      "basePressure": 300,
+      "hazenWilliamsC": 120,
+      "family": "steel",
+      "modulusGPa": 200,
+      "absoluteRoughness": 4.5e-05
+    },
+    {
+      "name": "Chrome",
+      "color": "#e9f0f2",
+      "metalness": 1,
+      "roughness": 0.08,
+      "opacity": 1,
+      "basePressure": 120,
+      "hazenWilliamsC": 130,
+      "family": "copper",
+      "modulusGPa": 100,
+      "absoluteRoughness": 1.5e-06
+    },
+    {
+      "name": "Cast iron",
+      "color": "#4b4f52",
+      "metalness": 0.6,
+      "roughness": 0.75,
+      "opacity": 1,
+      "basePressure": 250,
+      "hazenWilliamsC": 100,
+      "family": "steel",
+      "modulusGPa": 100,
+      "absoluteRoughness": 0.00026
+    },
+    {
+      "name": "Glass",
+      "color": "#bfe8f2",
+      "metalness": 0,
+      "roughness": 0.05,
+      "opacity": 0.42,
+      "basePressure": 30,
+      "hazenWilliamsC": 140,
+      "family": "plastic",
+      "modulusGPa": 65,
+      "absoluteRoughness": 1.5e-06
+    }
+  ],
+  "sizes": [
+    {
+      "key": "DN15",
+      "label": "DN15 \u00b7 \u00bd\"",
+      "diameter": 0.015,
+      "scale": 0.72,
+      "innerDiameter": {
+        "plastic": 0.0158,
+        "steel": 0.0158,
+        "copper": 0.01384
+      },
+      "wall": {
+        "plastic": 0.00277,
+        "steel": 0.00277,
+        "copper": 0.00102
+      }
+    },
+    {
+      "key": "DN20",
+      "label": "DN20 \u00b7 \u00be\"",
+      "diameter": 0.02,
+      "scale": 0.86,
+      "innerDiameter": {
+        "plastic": 0.02093,
+        "steel": 0.02093,
+        "copper": 0.01994
+      },
+      "wall": {
+        "plastic": 0.00287,
+        "steel": 0.00287,
+        "copper": 0.00114
+      }
+    },
+    {
+      "key": "DN25",
+      "label": "DN25 \u00b7 1\"",
+      "diameter": 0.025,
+      "scale": 1,
+      "innerDiameter": {
+        "plastic": 0.02664,
+        "steel": 0.02664,
+        "copper": 0.02603
+      },
+      "wall": {
+        "plastic": 0.00338,
+        "steel": 0.00338,
+        "copper": 0.00127
+      }
+    },
+    {
+      "key": "DN40",
+      "label": "DN40 \u00b7 1\u00bd\"",
+      "diameter": 0.04,
+      "scale": 1.24,
+      "innerDiameter": {
+        "plastic": 0.04089,
+        "steel": 0.04089,
+        "copper": 0.03823
+      },
+      "wall": {
+        "plastic": 0.00368,
+        "steel": 0.00368,
+        "copper": 0.00152
+      }
+    },
+    {
+      "key": "DN50",
+      "label": "DN50 \u00b7 2\"",
+      "diameter": 0.05,
+      "scale": 1.4,
+      "innerDiameter": {
+        "plastic": 0.0525,
+        "steel": 0.0525,
+        "copper": 0.05042
+      },
+      "wall": {
+        "plastic": 0.00391,
+        "steel": 0.00391,
+        "copper": 0.00178
+      }
+    }
+  ],
+  "hydraulics": {
+    "$comment": "Constants for backend/app/hydraulics. K values: Cengel & Cimbala minor-loss table; tap sizing: 2.2 gpm at 60 psi (US faucet maximum, EPAct 1992); velocity limit: 2.4 m/s cold water (Copper Development Association).",
+    "ballValveK": [
+      [
+        1.0,
+        0.05
+      ],
+      [
+        0.667,
+        5.5
+      ],
+      [
+        0.333,
+        210
+      ]
+    ],
+    "tapFlowLpm": 8.33,
+    "tapRatedPsi": 60,
+    "leakDischargeCoefficient": 0.62,
+    "velocityLimit": 2.4,
+    "unitLength": 1.0
+  },
+  "sealedTypes": [
+    "pressure-gauge",
+    "cap"
+  ],
+  "fluids": {
+    "$comment": "Properties at 15 C. Liquids: density kg/m3, dynamic viscosity Pa.s. Gases: molar mass kg/mol, heat-capacity ratio k, viscosity Pa.s; ideal gas (Z = 1) at the temperature below. velocityLimit in m/s: 2.4 water (Copper Development Association), 3 for oil lines, 20 for fuel gas (noise and erosion). wearFactor scales service life (lower wears faster).",
+    "temperature": 288.15,
+    "atmosphere": 101325,
+    "list": [
+      {
+        "name": "Fresh water",
+        "group": "Water",
+        "phase": "liquid",
+        "density": 999,
+        "viscosity": 0.00114,
+        "wearFactor": 1.0,
+        "velocityLimit": 2.4,
+        "flammable": false,
+        "colour": "#5ab4e6",
+        "opacity": 0.55,
+        "unsuitable": {}
+      },
+      {
+        "name": "Hard water",
+        "group": "Water",
+        "phase": "liquid",
+        "density": 999,
+        "viscosity": 0.00114,
+        "wearFactor": 0.72,
+        "velocityLimit": 2.4,
+        "flammable": false,
+        "colour": "#6fb9d8",
+        "opacity": 0.55,
+        "unsuitable": {}
+      },
+      {
+        "name": "Salt water",
+        "group": "Water",
+        "phase": "liquid",
+        "density": 1025,
+        "viscosity": 0.00122,
+        "wearFactor": 0.42,
+        "velocityLimit": 2.4,
+        "flammable": false,
+        "colour": "#4fa3c9",
+        "opacity": 0.55,
+        "unsuitable": {}
+      },
+      {
+        "name": "Waste water",
+        "group": "Water",
+        "phase": "liquid",
+        "density": 1001,
+        "viscosity": 0.0012,
+        "wearFactor": 0.55,
+        "velocityLimit": 2.4,
+        "flammable": false,
+        "colour": "#7d8f6a",
+        "opacity": 0.7,
+        "unsuitable": {}
+      },
+      {
+        "name": "Crude oil",
+        "group": "Petroleum",
+        "phase": "liquid",
+        "density": 850,
+        "viscosity": 0.0085,
+        "wearFactor": 0.6,
+        "velocityLimit": 3.0,
+        "flammable": true,
+        "colour": "#2b1d12",
+        "opacity": 0.95,
+        "unsuitable": {
+          "PVC": "PVC is not rated for hydrocarbons: they soften and crack it.",
+          "Glass": "Glass is not rated for flammable liquids."
+        }
+      },
+      {
+        "name": "Diesel",
+        "group": "Petroleum",
+        "phase": "liquid",
+        "density": 832,
+        "viscosity": 0.0025,
+        "wearFactor": 0.9,
+        "velocityLimit": 3.0,
+        "flammable": true,
+        "colour": "#c8902f",
+        "opacity": 0.8,
+        "unsuitable": {
+          "PVC": "PVC is not rated for hydrocarbons: they soften and crack it.",
+          "Glass": "Glass is not rated for flammable liquids."
+        }
+      },
+      {
+        "name": "Petrol",
+        "group": "Petroleum",
+        "phase": "liquid",
+        "density": 740,
+        "viscosity": 0.0005,
+        "wearFactor": 0.85,
+        "velocityLimit": 3.0,
+        "flammable": true,
+        "colour": "#e6cf72",
+        "opacity": 0.65,
+        "unsuitable": {
+          "PVC": "PVC is not rated for hydrocarbons: they soften and crack it.",
+          "Glass": "Glass is not rated for flammable liquids."
+        }
+      },
+      {
+        "name": "Kerosene",
+        "group": "Petroleum",
+        "phase": "liquid",
+        "density": 800,
+        "viscosity": 0.0016,
+        "wearFactor": 0.9,
+        "velocityLimit": 3.0,
+        "flammable": true,
+        "colour": "#d8c79c",
+        "opacity": 0.6,
+        "unsuitable": {
+          "PVC": "PVC is not rated for hydrocarbons: they soften and crack it.",
+          "Glass": "Glass is not rated for flammable liquids."
+        }
+      },
+      {
+        "name": "Natural gas",
+        "group": "Gas",
+        "phase": "gas",
+        "molarMass": 0.01604,
+        "heatCapacityRatio": 1.31,
+        "viscosity": 1.1e-05,
+        "wearFactor": 1.0,
+        "velocityLimit": 20,
+        "flammable": true,
+        "colour": "#9fd8ff",
+        "opacity": 0.18,
+        "unsuitable": {
+          "PVC": "PVC is not permitted for fuel gas above ground.",
+          "Cast iron": "Cast iron is brittle; fuel-gas codes do not allow it.",
+          "Glass": "Glass is not rated for fuel gas."
+        }
+      },
+      {
+        "name": "LPG",
+        "group": "Gas",
+        "phase": "gas",
+        "molarMass": 0.0441,
+        "heatCapacityRatio": 1.13,
+        "viscosity": 8e-06,
+        "wearFactor": 1.0,
+        "velocityLimit": 20,
+        "flammable": true,
+        "colour": "#d6bcff",
+        "opacity": 0.18,
+        "unsuitable": {
+          "PVC": "PVC is not permitted for fuel gas above ground.",
+          "Cast iron": "Cast iron is brittle; fuel-gas codes do not allow it.",
+          "Glass": "Glass is not rated for fuel gas."
+        }
+      }
+    ]
+  }
+}

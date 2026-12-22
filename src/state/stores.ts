@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { catalog } from "../domain/catalog";
+import { catalog, defaultPressureLoss } from "../domain/catalog";
 import type { Diagnostic } from "../domain/simulation";
 import type {
   ComponentEntity,
@@ -11,6 +11,7 @@ import type {
 import {
   depthFromSource,
   isConnectablePort,
+  portDirection,
   repairTapOutlets,
   worldPort as portWorld,
   realignFrom,
@@ -18,9 +19,11 @@ import {
 } from "../domain/placement";
 import type { PlacementProbe, PlacementSnap } from "../domain/placement";
 import * as THREE from "three";
-import { projectApi } from "../services/api";
+import { clientId, ConflictError, projectApi } from "../services/api";
 import { usePresence } from "../services/presence";
-import type { SimulatedLeak } from "../services/api";
+import type { HydraulicsSummary, SimulatedLeak } from "../services/api";
+import { coalesce, diff, plan } from "./history";
+import type { HistoryEntry, Step } from "./history";
 import { storeAsset } from "../services/assetStorage";
 import {
   flowResistance,
@@ -30,6 +33,8 @@ import {
 } from "../domain/materials";
 
 export type Quality = "auto" | "high" | "low";
+export type { ViewMode } from "../scene/look";
+import type { ViewMode } from "../scene/look";
 export type PerfStats = { fps: number; calls: number; triangles: number; dpr: number };
 const id = () => crypto.randomUUID();
 const initial: ComponentEntity[] = [
@@ -222,6 +227,8 @@ type Store = {
   running: boolean;
   diagnostic: Diagnostic;
   leaks: SimulatedLeak[];
+  /** Totals from the last solve; null before the first one. */
+  hydraulics: HydraulicsSummary | null;
   projectId: string | null;
   apiStatus: "connecting" | "connected" | "error";
   apiError: string | null;
@@ -253,6 +260,12 @@ type Store = {
   resolvedQuality: "high" | "low";
   setQuality: (q: Quality) => void;
   setResolvedQuality: (q: "high" | "low") => void;
+  /** What the scene shows: material finishes, the water, or a solved quantity. */
+  view: ViewMode;
+  setView: (view: ViewMode) => void;
+  /** The part under the pointer, for the results tooltip. */
+  hovered: string | null;
+  setHovered: (id: string | null) => void;
   perf: PerfStats;
   setPerf: (p: PerfStats) => void;
   setFluid: (id: string, fluid: string) => void;
@@ -263,12 +276,38 @@ type Store = {
   setConnectionMode: (enabled: boolean) => void;
   connectionMode: boolean;
   remove: (id: string) => void;
+  /** After a drag: if a free port sits within reach of another free port, close the gap and join them. */
+  magnet: (id: string) => void;
+  /** Fit an end cap on every open port; returns how many were capped. */
+  capOpenPorts: () => number;
+  /** A copy of a part, offset beside it, selected. */
+  duplicate: (id: string) => void;
+  clipboard: ComponentEntity | null;
+  copy: (id: string) => void;
+  paste: () => void;
   setPressure: (p: number) => void;
   refreshSimulation: () => Promise<void>;
   runSimulation: () => Promise<void>;
   stopSimulation: () => void;
   reset: () => Promise<void>;
   toggleValve: (id: string) => void;
+  /** Set when a save was refused because someone else changed the part first (HTTP 412). */
+  conflict: EditConflict | null;
+  /** Keep the stored version, or save mine on top of it. */
+  resolveConflict: (choice: "theirs" | "mine") => void;
+  /** "live" once the socket has replayed what it missed; "reconnecting" while it is down. */
+  feed: "live" | "reconnecting" | "offline";
+  /** My own edits, newest last; undo walks back through them. */
+  past: HistoryEntry[];
+  future: HistoryEntry[];
+  undo: () => void;
+  redo: () => void;
+};
+export type EditConflict = {
+  current: ComponentEntity;
+  mine: ComponentEntity;
+  by: string;
+  at: number;
 };
 const readyDiagnostic: Diagnostic = {
   rootCause: null,
@@ -276,14 +315,44 @@ const readyDiagnostic: Diagnostic = {
   message: "Ready to simulate.",
   recommendation: "",
 };
-const syncError = (set: (partial: Partial<Store>) => void, error: unknown) =>
+const syncError = (set: (partial: Partial<Store>) => void, error: unknown) => {
+  if (error instanceof ConflictError) {
+    // Not a failure of the service: someone else saved first. Ask the user.
+    set({
+      conflict: {
+        current: error.current,
+        mine: error.mine,
+        by: error.current.origin?.name || "Another visitor",
+        at: Date.now(),
+      },
+    });
+    return;
+  }
   set({
     apiStatus: "error",
     apiError: error instanceof Error
       ? error.message
       : "Unable to reach PipeLab API",
   });
+};
+/** Keep live simulation readings when a stored copy of a part replaces ours. */
+const withReadings = (incoming: ComponentEntity, local?: ComponentEntity) =>
+  local
+    ? {
+      ...incoming,
+      pressure: local.pressure,
+      flow: local.flow,
+      status: local.status,
+      health: local.health,
+      lifeDays: local.lifeDays,
+    }
+    : incoming;
 export const useStore = create<Store>((set, get) => ({
+  past: [],
+  future: [],
+  clipboard: null,
+  undo: () => travel("undo"),
+  redo: () => travel("redo"),
   components: initial,
   connections: initialConnections,
   selected: null,
@@ -293,6 +362,7 @@ export const useStore = create<Store>((set, get) => ({
   running: false,
   diagnostic: readyDiagnostic,
   leaks: [],
+  hydraulics: null,
   projectId: null,
   apiStatus: "connecting",
   apiError: null,
@@ -300,9 +370,40 @@ export const useStore = create<Store>((set, get) => ({
   explode: 0,
   quality: (localStorage.getItem("pipelab.quality") as Quality | null) ?? "auto",
   resolvedQuality: "high",
+  view: (localStorage.getItem("pipelab.view") as ViewMode | null) ?? "material",
+  hovered: null,
   perf: { fps: 0, calls: 0, triangles: 0, dpr: 1 },
   customAssets: [],
   activeCustom: null,
+  conflict: null,
+  feed: "offline",
+  resolveConflict: (choice) => {
+    const conflict = get().conflict;
+    if (!conflict) return;
+    set({ conflict: null });
+    const local = get().components.find((c) => c.id === conflict.current.id);
+    if (choice === "theirs") {
+      set({
+        components: get().components.map((c) =>
+          c.id === conflict.current.id ? withReadings(conflict.current, local) : c
+        ),
+      });
+      return;
+    }
+    // Re-apply my edit on top of the revision I have now seen.
+    const mine = { ...conflict.mine, revision: conflict.current.revision };
+    set({
+      components: get().components.map((c) =>
+        c.id === mine.id ? withReadings(mine, local) : c
+      ),
+    });
+    const projectId = get().projectId;
+    if (projectId) {
+      void projectApi.updateComponent(projectId, mine).catch((error) =>
+        syncError(set, error)
+      );
+    }
+  },
   initialize: async () => {
     try {
       const project = await projectApi.getOrCreateProject();
@@ -394,14 +495,28 @@ export const useStore = create<Store>((set, get) => ({
         apiStatus: "connected",
         apiError: null,
       });
-      projectApi.subscribe(
-        project.id,
-        (event) => {
+      projectApi.subscribe(project.id, projectApi.seqOf(hydrated), {
+        onOpen: () => usePresence.getState().join(project.id),
+        onStatus: (feed) =>
+          set(
+            feed === "live"
+              ? { feed, apiStatus: "connected", apiError: null }
+              : {
+                feed,
+                apiStatus: "connecting",
+                apiError: "Reconnecting. Changes made meanwhile will be replayed.",
+              },
+          ),
+        onEvent: (event) => {
           if (event.type === "presence" || event.type === "presence_leave") {
             usePresence.getState().receive(event);
             return;
           }
-          usePresence.getState().record(event.type.replace(/_/g, " "), "service");
+          const own = event.origin?.client_id === clientId();
+          usePresence.getState().record(
+            event.type.replace(/_/g, " "),
+            own ? "you" : event.origin?.name || "service",
+          );
           // Apply component payloads in place instead of re-fetching the whole
           // project (paper E4: 6.3 ms vs 132.8 ms median at 50 clients).
           if (
@@ -412,21 +527,21 @@ export const useStore = create<Store>((set, get) => ({
               event.payload as unknown as Parameters<typeof projectApi.fromComponent>[0],
             );
             const current = get().components;
-            const known = current.find((c) => c.id === incoming.id);
+            const local = current.find((c) => c.id === incoming.id);
+            // Every write of mine is applied locally first, so an echo of
+            // mine for a part I no longer hold is stale: I removed it since
+            // (for instance, redo right after undo). Its removal event follows.
+            if (own && !local) return;
             set({
-              components: known
+              components: local
                 ? current.map((c) =>
-                  c.id === incoming.id
-                    ? {
-                      ...incoming,
-                      // Keep live simulation readings; the stored row has none.
-                      pressure: c.pressure,
-                      flow: c.flow,
-                      status: c.status,
-                      health: c.health,
-                      lifeDays: c.lifeDays,
-                    }
-                    : c
+                  c.id !== incoming.id
+                    ? c
+                    // Our own echo: local state is already ahead (a drag may
+                    // have moved on), so only take the new revision.
+                    : own
+                    ? { ...c, revision: incoming.revision, origin: incoming.origin }
+                    : withReadings(incoming, c)
                 )
                 : [...current, incoming],
             });
@@ -446,36 +561,54 @@ export const useStore = create<Store>((set, get) => ({
             return;
           }
           if (event.type === "simulation_completed" && event.payload) {
+            const result = projectApi.fromSimulation(event.payload);
             set({
-              components: event.payload.components.map((component) => ({
-                ...component,
-                maxPressure: component.max_pressure,
-                pressureLoss: component.pressure_loss,
-                flowResistance: component.flow_resistance,
-                pressure: Number(component.pressure ?? 0),
-                flow: Number(component.flow ?? 0),
-                status: component.status ??
-                  (Number(component.pressure ?? 0) >
-                      Number(component.max_pressure ?? 70)
-                    ? "failed"
-                    : "normal"),
-                ...(component.properties ?? {}),
-              })),
-              diagnostic: event.payload.diagnostic,
-              leaks: event.payload.leaks ?? [],
+              components: result.components,
+              diagnostic: result.diagnostic,
+              leaks: result.leaks,
+              hydraulics: result.hydraulics,
               running: get().running,
             });
             return;
           }
+          if (event.type === "project_reset" && event.payload) {
+            set({
+              ...projectApi.fromProject(
+                event.payload as unknown as Parameters<typeof projectApi.fromProject>[0],
+              ),
+              selected: null,
+              conflict: null,
+            });
+            return;
+          }
+          // Joints apply in place too: a re-fetch could overwrite local
+          // edits whose writes are still in flight.
+          if (event.type === "connection_created" && event.payload) {
+            const edge = projectApi.fromConnection(
+              event.payload as unknown as Parameters<typeof projectApi.fromConnection>[0],
+            );
+            const parts = new Set(get().components.map((c) => c.id));
+            if (!parts.has(edge.fromComponent) || !parts.has(edge.toComponent)) return;
+            set({
+              connections: [...get().connections.filter((c) => c.id !== edge.id), edge],
+            });
+            return;
+          }
+          if (event.type === "connection_removed" && event.payload) {
+            const removed = String(
+              (event.payload as unknown as { connection_id?: string }).connection_id,
+            );
+            set({ connections: get().connections.filter((c) => c.id !== removed) });
+            return;
+          }
+          if (event.type === "project_updated" && event.payload) {
+            const { source_pressure } = event.payload as unknown as { source_pressure?: number };
+            if (typeof source_pressure === "number") set({ pressure: source_pressure });
+            return;
+          }
           void applyProject();
         },
-        () =>
-          set({
-            apiStatus: "error",
-            apiError: "The project event socket disconnected.",
-          }),
-        () => usePresence.getState().join(project.id),
-      );
+      });
     } catch (error) {
       syncError(set, error);
     }
@@ -521,12 +654,7 @@ export const useStore = create<Store>((set, get) => ({
       diameter: Number(def.properties.diameter ?? .25),
       length: Number(def.properties.length ?? 1),
       maxPressure: custom?.maxPressure ?? Number(def.properties.maxPressure),
-      pressureLoss:
-        type === "pipe" || type === "curved-pipe" || type === "custom"
-          ? 2
-          : type === "valve"
-          ? 1
-          : 0,
+      pressureLoss: defaultPressureLoss(type),
       flowResistance: 1,
       open: true,
       opening: 1,
@@ -663,6 +791,13 @@ export const useStore = create<Store>((set, get) => ({
     set({ quality });
   },
   setResolvedQuality: (resolvedQuality) => set({ resolvedQuality }),
+  setView: (view) => {
+    localStorage.setItem("pipelab.view", view);
+    set({ view });
+  },
+  setHovered: (hovered) => {
+    if (get().hovered !== hovered) set({ hovered });
+  },
   setPerf: (perf) => set({ perf }),
   setFluid: (componentId, fluid) => {
     const component = get().components.find((c) => c.id === componentId);
@@ -974,6 +1109,135 @@ export const useStore = create<Store>((set, get) => ({
       );
     }
   },
+  magnet: (componentId) => {
+    const state = get();
+    const part = state.components.find((c) => c.id === componentId);
+    if (!part) return;
+    const used = new Set(state.connections.flatMap((c) => [
+      `${c.fromComponent}|${c.fromPort}`,
+      `${c.toComponent}|${c.toPort}`,
+    ]));
+    const free = (c: ComponentEntity) =>
+      c.ports.filter((p) => isConnectablePort(c.type, p.id) && !used.has(`${c.id}|${p.id}`));
+    let best: { mine: string; other: ComponentEntity; port: string; gap: THREE.Vector3; d: number } | null = null;
+    for (const mine of free(part)) {
+      const at = portWorld(part, mine);
+      for (const other of state.components) {
+        if (other.id === part.id) continue;
+        for (const port of free(other)) {
+          const target = portWorld(other, port);
+          const d = at.distanceTo(target);
+          // Within reach but not already joined by geometry alone.
+          if (d <= .6 && (!best || d < best.d)) {
+            best = { mine: mine.id, other, port: port.id, gap: target.clone().sub(at), d };
+          }
+        }
+      }
+    }
+    if (!best) return;
+    const position: Vec3 = [
+      part.position[0] + best.gap.x,
+      part.position[1] + best.gap.y,
+      part.position[2] + best.gap.z,
+    ];
+    const moved = { ...part, position };
+    const edge: Connection = {
+      id: id(),
+      fromComponent: best.other.id,
+      fromPort: best.port,
+      toComponent: part.id,
+      toPort: best.mine,
+    };
+    set({
+      components: state.components.map((c) => c.id === part.id ? moved : c),
+      connections: [...state.connections, edge],
+    });
+    const projectId = state.projectId;
+    if (projectId) {
+      void projectApi.updateComponent(projectId, moved)
+        .then(() => projectApi.addConnection(projectId, edge))
+        .then(() => {
+          if (get().running) void get().runSimulation();
+        })
+        .catch((error) => syncError(set, error));
+    }
+  },
+  capOpenPorts: () => {
+    const state = get();
+    const def = catalog.find((c) => c.type === "cap");
+    if (!def) return 0;
+    const used = new Set(state.connections.flatMap((c) => [
+      `${c.fromComponent}|${c.fromPort}`,
+      `${c.toComponent}|${c.toPort}`,
+    ]));
+    const caps: ComponentEntity[] = [];
+    const edges: Connection[] = [];
+    const reach = Math.abs(def.ports[0].position[0]);
+    for (const c of state.components) {
+      if (c.type === "cap" || c.type === "pressure-gauge") continue;
+      for (const port of c.ports) {
+        if (!isConnectablePort(c.type, port.id) || used.has(`${c.id}|${port.id}`)) continue;
+        const at = portWorld(c, port);
+        const out = portDirection(c.type, port).applyEuler(
+          new THREE.Euler(...(c.rotation3 ?? [0, c.rotation, 0])),
+        ).normalize();
+        // The cap's port faces -x, so turn its +x to point out of the open port.
+        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), out);
+        const e = new THREE.Euler().setFromQuaternion(q);
+        const centre = at.clone().add(out.clone().multiplyScalar(reach));
+        const cap: ComponentEntity = {
+          id: id(),
+          type: "cap",
+          name: def.name,
+          position: [centre.x, centre.y, centre.z],
+          rotation: e.y,
+          rotation3: [e.x, e.y, e.z],
+          material: c.material,
+          diameter: c.diameter,
+          length: .24,
+          maxPressure: Number(def.properties.maxPressure),
+          pressureLoss: 0,
+          flowResistance: 1,
+          open: true,
+          opening: 1,
+          ports: def.ports,
+          status: "normal",
+          pressure: 0,
+          flow: 0,
+          fluid: c.fluid,
+          ageDays: 0,
+        };
+        caps.push(cap);
+        edges.push({ id: id(), fromComponent: c.id, fromPort: port.id, toComponent: cap.id, toPort: def.ports[0].id });
+      }
+    }
+    if (!caps.length) return 0;
+    set({ components: [...state.components, ...caps], connections: [...state.connections, ...edges] });
+    const projectId = state.projectId;
+    if (projectId) {
+      void caps.reduce(
+        (chain, cap, i) => chain.then(() => projectApi.addComponent(projectId, cap)).then(() => projectApi.addConnection(projectId, edges[i])),
+        Promise.resolve() as Promise<unknown>,
+      ).then(() => {
+        if (get().running) void get().runSimulation();
+      }).catch((error) => syncError(set, error));
+    }
+    return caps.length;
+  },
+  duplicate: (componentId) => {
+    const source = get().components.find((c) => c.id === componentId);
+    if (source) placeCopy(source);
+  },
+  copy: (componentId) => {
+    const source = get().components.find((c) => c.id === componentId);
+    if (source) set({ clipboard: source });
+  },
+  paste: () => {
+    const source = get().clipboard;
+    if (!source) return;
+    // The next paste lands beside this one.
+    set({ clipboard: placeCopy(source) });
+  },
   remove: (componentId) => {
     set((s) => ({
       components: s.components.filter((c) => c.id !== componentId),
@@ -1076,3 +1340,145 @@ export const useStore = create<Store>((set, get) => ({
     }
   },
 }));
+
+/** Add a copy of a part beside it (clear of its ports, so it does not join by accident) and select it. */
+function placeCopy(source: ComponentEntity) {
+  const copy: ComponentEntity = {
+    ...source,
+    id: id(),
+    position: [source.position[0], source.position[1], source.position[2] + 1.4],
+    revision: undefined,
+    origin: undefined,
+    status: "normal",
+    pressure: 0,
+    flow: 0,
+  };
+  const { components, projectId } = useStore.getState();
+  useStore.setState({ components: [...components, copy], selected: copy.id });
+  if (projectId) {
+    void projectApi.addComponent(projectId, copy).catch((error) => syncError(useStore.setState, error));
+  }
+  return copy;
+}
+
+// ---------- Undo and redo ----------
+// Each edit below is wrapped: the model is diffed before and after, and the
+// difference is what undo reverses (see history.ts). Peers' edits arrive as
+// events, not through these actions, so they never enter my history.
+const RECORDED = {
+  place: "Add part",
+  move: "Move",
+  rotate: "Rotate",
+  setRotation3: "Rotate",
+  setMaterial: "Change material",
+  setVariant: "Change size",
+  setFluid: "Change fluid",
+  setAgeDays: "Change age",
+  align: "Align",
+  connect: "Join",
+  disconnect: "Disconnect",
+  remove: "Remove part",
+  toggleValve: "Open or close",
+  magnet: "Snap to port",
+  capOpenPorts: "Cap open ports",
+  duplicate: "Duplicate",
+  paste: "Paste",
+} as const satisfies Partial<Record<keyof Store, string>>;
+const HISTORY_LIMIT = 100;
+let replaying = false;
+
+const snapshot = () => {
+  const { components, connections } = useStore.getState();
+  return { components, connections };
+};
+
+for (const [name, label] of Object.entries(RECORDED) as [keyof typeof RECORDED, string][]) {
+  const original = useStore.getState()[name] as (...args: unknown[]) => unknown;
+  useStore.setState({
+    [name]: (...args: unknown[]) => {
+      if (replaying) return original(...args);
+      const before = snapshot();
+      const result = original(...args);
+      const entry = diff(label, before, snapshot());
+      if (!entry) return result;
+      const past = useStore.getState().past;
+      const merged = coalesce(past[past.length - 1], entry);
+      useStore.setState({
+        past: merged ? [...past.slice(0, -1), merged] : [...past, entry].slice(-HISTORY_LIMIT),
+        future: [],
+      });
+      return result;
+    },
+  } as Partial<Store>);
+}
+
+function apply(steps: Step[]) {
+  const state = useStore.getState();
+  const projectId = state.projectId;
+  let components = state.components;
+  let connections = state.connections;
+  const writes: (() => Promise<unknown>)[] = [];
+  for (const step of steps) {
+    if (step.kind === "break") {
+      connections = connections.filter((c) => c.id !== step.connection.id);
+      writes.push(() => projectApi.deleteConnection(projectId!, step.connection.id));
+    } else if (step.kind === "delete") {
+      components = components.filter((c) => c.id !== step.id);
+      connections = connections.filter((c) => c.fromComponent !== step.id && c.toComponent !== step.id);
+      writes.push(() => projectApi.deleteComponent(projectId!, step.id));
+    } else if (step.kind === "add") {
+      components = [...components.filter((c) => c.id !== step.part.id), step.part];
+      writes.push(() => projectApi.addComponent(projectId!, step.part));
+    } else if (step.kind === "update") {
+      components = components.map((c) => c.id === step.part.id ? step.part : c);
+      writes.push(() => projectApi.updateComponent(projectId!, step.part));
+    } else if (step.kind === "join") {
+      connections = [...connections, step.connection];
+      writes.push(() => projectApi.addConnection(projectId!, step.connection));
+    } else {
+      // A peer changed what my edit touched: let the person decide.
+      useStore.setState({
+        conflict: {
+          current: step.current,
+          mine: step.mine,
+          by: step.current.origin?.name ?? "Another visitor",
+          at: Date.now(),
+        },
+      });
+    }
+  }
+  useStore.setState({
+    components,
+    connections,
+    selected: components.some((c) => c.id === state.selected) ? state.selected : null,
+  });
+  if (!projectId) return;
+  // In order: a part must exist before a joint can name it.
+  void writes.reduce((chain, write) => chain.then(write), Promise.resolve() as Promise<unknown>)
+    .then(() => {
+      if (useStore.getState().running) void useStore.getState().runSimulation();
+    })
+    .catch((error) => syncError(useStore.setState, error));
+}
+
+function travel(direction: "undo" | "redo") {
+  const { past, future } = useStore.getState();
+  const from = direction === "undo" ? past : future;
+  const entry = from[from.length - 1];
+  if (!entry) return;
+  replaying = true;
+  try {
+    apply(plan(entry, direction, snapshot()));
+  } finally {
+    replaying = false;
+  }
+  useStore.setState(direction === "undo"
+    ? { past: past.slice(0, -1), future: [...future, entry] }
+    : { future: future.slice(0, -1), past: [...past, entry] });
+}
+
+// Dev builds expose the store so end-to-end scripts can drive it without
+// clicking through the 3D canvas. Production builds strip this block.
+if (import.meta.env.DEV && typeof window !== "undefined") {
+  (window as unknown as { __pipelab?: typeof useStore }).__pipelab = useStore;
+}
