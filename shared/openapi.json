@@ -650,6 +650,23 @@
         "summary": "Get Asset"
       }
     },
+    "/catalog": {
+      "get": {
+        "description": "shared/catalog.json: parts, materials, sizes, fluids. XR clients read it so they never drift from the web.",
+        "operationId": "get_catalog_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Catalog"
+      }
+    },
     "/health": {
       "get": {
         "operationId": "health_health_get",

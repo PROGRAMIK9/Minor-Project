@@ -93,3 +93,12 @@ def test_reposting_a_connection_id_updates_it(starter):
     assert client.post(f'/projects/{project_id}/connections', json=moved).json()['to_port'] == 'outlet'
     stored = [c for c in client.get(f'/projects/{project_id}').json()['connections'] if c['id'] == edge['id']]
     assert len(stored) == 1 and stored[0]['to_port'] == 'outlet'
+
+
+def test_catalog_is_served_as_the_shared_file():
+    import json
+    from pathlib import Path
+    shared = json.loads((Path(__file__).parents[2] / 'shared/catalog.json').read_text())
+    served = client.get('/catalog').json()
+    assert served == shared
+    assert {f['name'] for f in served['fluids']['list']} >= {'Fresh water', 'Diesel', 'Natural gas'}

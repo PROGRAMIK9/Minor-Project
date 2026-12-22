@@ -137,6 +137,13 @@ def health():
     return {'status': 'ok', 'api_version': 2}
 
 
+@app.get('/catalog')
+def get_catalog():
+    """shared/catalog.json: parts, materials, sizes, fluids. XR clients read it so they never drift from the web."""
+    from . import catalog
+    return catalog.load()
+
+
 @app.post('/projects')
 def create_project(payload: ProjectCreate, db: Session = Depends(db_session)):
     project = models.Project(name=payload.name)
