@@ -95,7 +95,7 @@ export default function DeviceDialog({ projectId, onClose }: { projectId: string
     : check === "checking"
     ? "Finding this computer's Wi-Fi address…"
     : check === "ok"
-    ? "Found this computer on the Wi-Fi. Devices that scan the code join this project and stay in sync."
+    ? "Found this computer on the Wi-Fi. If the phone says the site can't be reached, check it's on the same Wi-Fi and that this computer's firewall allows port 8000."
     : check === "listens-locally"
     ? null
     : check === "no-network"
