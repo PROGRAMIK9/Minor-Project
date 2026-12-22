@@ -1,0 +1,556 @@
+\documentclass[conference]{IEEEtran}
+
+% Single-file, Overleaf-ready source (pdfLaTeX). All figures are drawn with
+% TikZ/pgfplots. The block between the GENERATED DATA markers is written by
+% simulation/to_pgfplots.py from simulation/results/*.csv; edit the data,
+% not the block.
+\usepackage{cite}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{balance}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\usepackage{pgfplotstable}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,backgrounds}
+% Loaded last: citations, cross-references and every DOI or URL are clickable.
+\usepackage[colorlinks=true, linkcolor=black, citecolor=blue!55!black, urlcolor=blue!55!black]{hyperref}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\doi}[1]{doi: \href{https://doi.org/#1}{#1}}
+
+% Validated categorical palette, reinforced with marker and dash for print.
+\definecolor{seriesA}{HTML}{2A78D6}
+\definecolor{seriesB}{HTML}{EB6834}
+\definecolor{seriesC}{HTML}{1BAF7A}
+\definecolor{statusNormal}{HTML}{E4E4E0}
+\definecolor{statusWarning}{HTML}{FAB219}
+\definecolor{statusFailed}{HTML}{D03B3B}
+\definecolor{ink}{HTML}{52514E}
+\pgfplotsset{
+  paperaxis/.style={
+    font=\footnotesize, tick label style={font=\scriptsize},
+    label style={font=\scriptsize}, title style={font=\footnotesize, yshift=-3pt},
+    legend style={font=\scriptsize, draw=none, fill=none},
+    axis line style={ink}, tick style={ink},
+    grid style={black!12}, axis lines*=left},
+}
+\tikzset{
+  built/.style={draw, thick, rounded corners=1.5pt, align=center, font=\scriptsize, inner sep=3pt, fill=seriesA!9},
+  planned/.style={draw, dashed, rounded corners=1.5pt, align=center, font=\scriptsize, inner sep=3pt},
+  idle/.style={draw, dotted, rounded corners=1.5pt, align=center, font=\scriptsize, inner sep=3pt},
+  tier/.style={font=\scriptsize\bfseries, text=ink},
+  flow/.style={-{Latex[length=4pt]}, thick},
+  both/.style={{Latex[length=4pt]}-{Latex[length=4pt]}, thick},
+  plan/.style={-{Latex[length=4pt]}, dashed},
+}
+
+%%% BEGIN GENERATED DATA
+\pgfplotstableread{
+label pressure flow
+{Tank} 40.0 0.0
+{Pipe A} 40.0 40.0
+{Valve} 38.0 19.0
+{Pipe B} 37.0 37.0
+{Tap} 35.0 35.0
+}\tableProfile
+\newcommand{\pressTank}{40}
+\newcommand{\flowTank}{0}
+\newcommand{\pressPipeA}{40}
+\newcommand{\flowPipeA}{40}
+\newcommand{\pressValve}{38}
+\newcommand{\flowValve}{19}
+\newcommand{\pressPipeB}{37}
+\newcommand{\flowPipeB}{37}
+\newcommand{\pressTap}{35}
+\newcommand{\flowTap}{35}
+\newcommand{\onsetWarnTap}{103.4}
+\newcommand{\onsetFailTap}{125.1}
+\newcommand{\onsetWarnPipeB}{60.5}
+\newcommand{\onsetFailPipeB}{73.1}
+\newcommand{\onsetWarnValve}{125.0}
+\newcommand{\onsetFailValve}{152.1}
+\newcommand{\onsetWarnPipeA}{57.5}
+\newcommand{\onsetFailPipeA}{70.1}
+\newcommand{\onsetWarnTank}{164.1}
+\newcommand{\onsetFailTank}{200.1}
+\pgfplotstableread{
+label normal warning failed
+{Tap} 103.4 21.7 174.9
+{Pipe B} 60.5 12.6 226.9
+{Valve} 125.0 27.1 147.9
+{Pipe A} 57.5 12.6 229.9
+{Tank} 164.1 36.0 99.9
+}\tableBands
+\newcommand{\closedValve}{38}
+\newcommand{\closedPipeB}{0}
+\newcommand{\closedTap}{0}
+\pgfplotstableread{
+n median
+5 0.0416
+10 0.0786
+25 0.1840
+50 0.3473
+100 0.7261
+250 1.8134
+500 3.7577
+1000 7.9046
+2000 18.2739
+}\tableScale
+\newcommand{\scaleFive}{0.042}
+\newcommand{\scaleHundred}{0.73}
+\newcommand{\scaleOneK}{7.9}
+\newcommand{\scaleTwoK}{18}
+\newcommand{\scaleDoubling}{2.3}
+\newcommand{\scaleSlope}{1.07}
+\newcommand{\rttN}{1{,}000}
+\newcommand{\rttPfifty}{7.2}
+\newcommand{\rttPninetyfive}{8.1}
+\newcommand{\rttPninetynine}{8.6}
+\newcommand{\simBytes}{3{,}600}
+\pgfplotstableread{
+clients p50 err
+1 4.802 0.766
+2 4.907 0.732
+5 4.926 0.734
+10 5.120 0.849
+25 5.578 1.076
+50 6.301 1.796
+}\tableFanEvent
+\newcommand{\fanEventPfiftyA}{4.8}
+\newcommand{\fanEventPninetyfiveA}{5.6}
+\newcommand{\fanEventMaxA}{13}
+\newcommand{\fanEventLastA}{5.6}
+\newcommand{\fanEventPfiftyB}{4.9}
+\newcommand{\fanEventPninetyfiveB}{5.6}
+\newcommand{\fanEventMaxB}{18}
+\newcommand{\fanEventLastB}{5.7}
+\newcommand{\fanEventPfiftyC}{4.9}
+\newcommand{\fanEventPninetyfiveC}{5.7}
+\newcommand{\fanEventMaxC}{7}
+\newcommand{\fanEventLastC}{5.8}
+\newcommand{\fanEventPfiftyD}{5.1}
+\newcommand{\fanEventPninetyfiveD}{6.0}
+\newcommand{\fanEventMaxD}{19}
+\newcommand{\fanEventLastD}{6.2}
+\newcommand{\fanEventPfiftyE}{5.6}
+\newcommand{\fanEventPninetyfiveE}{6.7}
+\newcommand{\fanEventMaxE}{9}
+\newcommand{\fanEventLastE}{7.2}
+\newcommand{\fanEventPfiftyF}{6.3}
+\newcommand{\fanEventPninetyfiveF}{8.1}
+\newcommand{\fanEventMaxF}{12}
+\newcommand{\fanEventLastF}{9.3}
+\newcommand{\fanEventBytes}{767}
+\pgfplotstableread{
+clients p50 err
+1 9.816 1.157
+2 12.733 1.452
+5 20.504 2.748
+10 32.292 15.204
+25 80.204 32.271
+50 132.830 73.037
+}\tableFanGet
+\newcommand{\fanGetPfiftyA}{9.8}
+\newcommand{\fanGetPninetyfiveA}{11.0}
+\newcommand{\fanGetMaxA}{23}
+\newcommand{\fanGetLastA}{11.0}
+\newcommand{\fanGetPfiftyB}{12.7}
+\newcommand{\fanGetPninetyfiveB}{14.2}
+\newcommand{\fanGetMaxB}{25}
+\newcommand{\fanGetLastB}{14.4}
+\newcommand{\fanGetPfiftyC}{20.5}
+\newcommand{\fanGetPninetyfiveC}{23.3}
+\newcommand{\fanGetMaxC}{58}
+\newcommand{\fanGetLastC}{24.0}
+\newcommand{\fanGetPfiftyD}{32.3}
+\newcommand{\fanGetPninetyfiveD}{47.5}
+\newcommand{\fanGetMaxD}{73}
+\newcommand{\fanGetLastD}{50.9}
+\newcommand{\fanGetPfiftyE}{80.2}
+\newcommand{\fanGetPninetyfiveE}{112.5}
+\newcommand{\fanGetMaxE}{158}
+\newcommand{\fanGetLastE}{123.4}
+\newcommand{\fanGetPfiftyF}{132.8}
+\newcommand{\fanGetPninetyfiveF}{205.9}
+\newcommand{\fanGetMaxF}{273}
+\newcommand{\fanGetLastF}{237.4}
+\newcommand{\fanGetBytes}{767}
+\pgfplotstableread{
+clients p50 err
+1 5.970 0.945
+2 6.008 0.714
+5 6.152 0.814
+10 6.466 1.057
+25 7.415 1.859
+50 9.009 3.527
+}\tableFanSim
+\newcommand{\fanSimPfiftyA}{6.0}
+\newcommand{\fanSimPninetyfiveA}{6.9}
+\newcommand{\fanSimMaxA}{23}
+\newcommand{\fanSimLastA}{6.9}
+\newcommand{\fanSimPfiftyB}{6.0}
+\newcommand{\fanSimPninetyfiveB}{6.7}
+\newcommand{\fanSimMaxB}{13}
+\newcommand{\fanSimLastB}{6.8}
+\newcommand{\fanSimPfiftyC}{6.2}
+\newcommand{\fanSimPninetyfiveC}{7.0}
+\newcommand{\fanSimMaxC}{15}
+\newcommand{\fanSimLastC}{7.2}
+\newcommand{\fanSimPfiftyD}{6.5}
+\newcommand{\fanSimPninetyfiveD}{7.5}
+\newcommand{\fanSimMaxD}{15}
+\newcommand{\fanSimLastD}{7.9}
+\newcommand{\fanSimPfiftyE}{7.4}
+\newcommand{\fanSimPninetyfiveE}{9.3}
+\newcommand{\fanSimMaxE}{13}
+\newcommand{\fanSimLastE}{10.3}
+\newcommand{\fanSimPfiftyF}{9.0}
+\newcommand{\fanSimPninetyfiveF}{12.5}
+\newcommand{\fanSimMaxF}{29}
+\newcommand{\fanSimLastF}{14.6}
+\newcommand{\fanSimBytes}{3{,}734}
+\newcommand{\fanSamples}{251{,}100}
+\newcommand{\fanDelivered}{276{,}210}
+\newcommand{\fanTimeouts}{0}
+\newcommand{\lostTrials}{500}
+\newcommand{\lostConc}{500}
+\newcommand{\lostConcOpen}{474}
+\newcommand{\lostConcPos}{26}
+\newcommand{\lostSeq}{500}
+\newcommand{\lostSeqOpen}{500}
+\newcommand{\lostSeqPos}{0}
+\newcommand{\lostFresh}{0}
+\newcommand{\lostFreshOpen}{0}
+\newcommand{\lostFreshPos}{0}
+\newcommand{\awaySent}{400}
+\newcommand{\awayReplayed}{0}
+\newcommand{\awayControl}{400}
+\newcommand{\awayStale}{20}
+\newcommand{\awayTrials}{20}
+\newcommand{\churnUpdates}{4{,}273}
+\newcommand{\churnJoins}{43{,}802}
+\newcommand{\churnJoinRate}{730}
+\newcommand{\churnErrors}{2{,}091}
+\newcommand{\churnDropped}{2{,}027}
+\newcommand{\churnFailed}{4{,}118}
+\newcommand{\churnFailPct}{96}
+\newcommand{\churnSeconds}{60}
+\newcommand{\bundleKB}{1{,}245}
+\newcommand{\bundleGzKB}{350}
+\newcommand{\gpuName}{integrated Intel UHD graphics}
+\pgfplotstableread{
+n idle sim simlow
+5 144.0 144.0 140.8
+25 124.6 119.3 71.4
+50 68.9 67.9 43.5
+100 37.8 39.6 26.7
+200 21.0 22.3 16.0
+}\tableFrames
+\newcommand{\fpsIdleFive}{144}
+\newcommand{\fpsSimFive}{144}
+\newcommand{\fpsLowFive}{141}
+\newcommand{\fpsIdleTwentyFive}{125}
+\newcommand{\fpsSimTwentyFive}{119}
+\newcommand{\fpsLowTwentyFive}{71}
+\newcommand{\fpsIdleFifty}{69}
+\newcommand{\fpsSimFifty}{68}
+\newcommand{\fpsLowFifty}{44}
+\newcommand{\fpsIdleHundred}{38}
+\newcommand{\fpsSimHundred}{40}
+\newcommand{\fpsLowHundred}{27}
+\newcommand{\fpsIdleTwoHundred}{21}
+\newcommand{\fpsSimTwoHundred}{22}
+\newcommand{\fpsLowTwoHundred}{16}
+%%% END GENERATED DATA
+
+
+\title{SpatialTwin-IoT: A Bidirectional Web3D Digital-Twin Framework for Smart Fluid Systems and Interactive Industrial Assemblies}
+
+\author{\IEEEauthorblockN{Gopal Krishna J S, M Aaryamann Prabhu, Dr. Andhe Dharani}
+\IEEEauthorblockA{Department of Master of Computer Applications\\
+RV College of Engineering\textsuperscript{\textregistered}, Bengaluru, India}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Low-cost sensors make it practical to instrument plumbing networks and small fluid assemblies, yet the tools that edit, simulate, and monitor them rarely share one authoritative model. SpatialTwin-IoT joins an ESP32 telemetry tier, a FastAPI synchronization service, and a React Three Fiber Web3D configurator around a device-independent component-and-port graph. The editor, simulator, and event service run today as PipeLab; the ESP32 tier is designed but not yet built. On one laptop over loopback, a peer among 50 subscribed clients received an edit in a median of \fanEventPfiftyF~ms, against \fanGetPfiftyF~ms for an earlier client that re-fetched the project on every event. The simulator scaled near-linearly to 2{,}000 components, while the configurator held 60 frames per second only up to 50. The tests also exposed the faults our synchronization design targets: stale snapshots lost an edit in all \lostTrials{} trials, no event sent during a disconnection was recovered, and heavy socket churn made \churnFailPct\% of writes fail. The 100~ms sensor-to-client target remains untested.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Digital twin, Internet of Things, state synchronization, water distribution, Web3D, WebSocket.
+\end{IEEEkeywords}
+
+\section{Introduction}
+A digital twin is a virtual counterpart that stays linked to a physical system \cite{grieves2017twin}; for a fluid assembly, it can show where a fault started. ESP32 microcontrollers collect flow and pressure data at low cost \cite{maier2017esp32}, and browser 3D rendering lets anyone inspect the assembly without installing software \cite{evans2014web3d}. The harder part is that the sensors, the simulator, and every open client must agree on which components exist and what state each one is in: if a valve is closed in one browser, every other view has to show it closed.
+
+Kritzinger \emph{et al.} separate a digital model, a digital shadow, and a digital twin by whether data flows automatically in neither, one, or both directions \cite{kritzinger2018classification}. A twin in that sense needs one source of truth, defined update rules, and measured limits on how quickly a change reaches everyone. Earlier work covers industrial twins, synchronization bridges, water-network twins, and web platforms \cite{tao2019industry,fuller2020enabling,liang2020bridge,conejos2020water,li2025platform}, but rarely an ESP32-class sensor and several browser clients sharing one model with attributed, ordered updates. We build SpatialTwin-IoT on PipeLab, our browser-based plumbing-network editor, and contribute (i)~a device-independent network model that ties telemetry and Web3D clients together through stable component and port identifiers; (ii)~a bidirectional synchronization design with origin, revision, and field-ownership rules, not yet implemented, and experiments that show why the baseline needs it; and (iii)~a reproducible evaluation of simulator behavior, fan-out latency, state convergence, and rendering, generated entirely by scripts published with the source. ESP32 integration and live telemetry do not exist yet; for them we describe a design and report no results.
+
+\section{Related Work}
+\subsection{Digital Twins and Synchronization}
+Most systems described as twins are models or shadows; true two-way integration is rare \cite{kritzinger2018classification}. Tao \emph{et al.} reviewed the components, applications, and open challenges of industrial twins \cite{tao2019industry}, and Fuller \emph{et al.} defined a twin by data integration in either direction and assessed its IoT enabling technologies \cite{fuller2020enabling}. Liang \emph{et al.} built a bidirectional bridge that keeps twin simulations and construction robots in step \cite{liang2020bridge}.
+
+\subsection{Twins of Water Networks}
+Conejos Fuertes \emph{et al.} set out requirements for a water-distribution twin and run one operationally for the network of Valencia \cite{conejos2020water}. Pesantez \emph{et al.} coupled smart-meter data with a hydraulic model to study pandemic demand shifts \cite{pesantez2022covid}. Both rest on a calibrated hydraulic model, for which EPANET is the standard open solver \cite{rossman2020epanet}. PipeLab has no such model yet, which bounds what it can claim.
+
+\subsection{Web Delivery and Protocols}
+Li and Hong built an open web-based twin platform that joins building sensors with EnergyPlus models \cite{li2025platform}, Lei \emph{et al.} described web-based twin laboratories \cite{lei2022labs}, and Leggett \emph{et al.} delivered a tunnel twin through Web3D \cite{leggett2025permafrost}. Hlayel \emph{et al.} compared WebSocket \cite{rfc6455} with MQTT, Modbus, and OPC~UA against a 100~ms real-time bound \cite{hlayel2025latency}, and Amirkhanov \emph{et al.} measured average latencies of 290.5~ms for MQTT and 342.6~ms for HTTP from an ESP32 \cite{amirkhanov2025evaluating}. Our update rules borrow event ordering by origin and logical time \cite{lamport1978time}, write-time validation from optimistic concurrency control \cite{kung1981optimistic}, and HTTP precondition failures for stale writes \cite{rfc9110}.
+
+We found no work that combines an ESP32-class edge tier, a split between telemetry-owned and user-owned fields, several synchronized Web3D clients, and a measured account of where the baseline loses consistency. SpatialTwin-IoT targets that combination.
+
+\section{Architecture}
+Our reference rig has a tank, a pipe run, a valve, an ESP32 flow sensor, and an outlet, and operators must see one another's valve changes. Four principles guide the design. The service holds the \emph{one authoritative state}: clients load a snapshot, subscribe to events, and submit edits through the API. Every update carries an \emph{origin and a revision}, so ordering and delay can be reconstructed. \emph{Field ownership} gives flow rate, pulse count, and sensor-quality flags to telemetry, and valve setpoints, placement, and configuration to users; neither side may overwrite the other. Finally, the \emph{model is shared while presentation is client-specific}. The first and last principles hold in PipeLab today; the other two do not (Table~\ref{tab:status}).
+
+In Fig.~\ref{fig:architecture}, the edge tier will publish timestamped, sequence-numbered measurements; the synchronization tier validates, persists, and broadcasts state; and the client tier holds any number of browser configurators. Geometry is stored in component-local coordinates, and a joint carries water only while its two ports meet in project coordinates. In the planned update path, each write carries the revision it was based on, the service rejects a stale one with a precondition failure \cite{rfc9110}, and a client that falls behind receives a fresh snapshot. These rules are design, not code; Section~\ref{sec:convergence} measures what happens without them.
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[x=1mm, y=1mm, box/.style={minimum height=8.5mm, text width=21mm}]
+  \node[built, box] (web) at (0,0) {Web3D editor\\React Three Fiber};
+  \node[built, box] (peer) at (27,0) {Peer editors\\same client, $n$ tabs};
+  \node[built, box] (rest) at (0,-17) {REST API\\simulation service};
+  \node[built, box] (ws) at (27,-17) {WebSocket\\project channel};
+  \node[planned, box] (rev) at (54,-17) {Revisions and\\field ownership};
+  \node[built, box] (db) at (0,-30) {PostgreSQL\\SQLite fallback};
+  \node[idle, box] (redis) at (27,-30) {Redis\\(unused)};
+  \node[planned, box] (tele) at (54,-30) {Telemetry\\endpoint};
+  \node[planned, box] (esp) at (54,-46) {ESP32 sensor node\\pulses, analog};
+  \node[tier, anchor=south west] at ($(web.north west)+(0,0.5)$) {Client tier};
+  \node[tier, anchor=east] at ($(esp.west)+(-2,0)$) {Edge tier};
+  \begin{scope}[on background layer]
+    \node[draw=ink, densely dotted, inner sep=2mm, fit=(rest)(ws)(rev)(db)(redis)(tele), label={[tier, anchor=north west, inner sep=1pt]south west:Synchronization tier}] {};
+  \end{scope}
+  \draw[both] (web) -- node[left, font=\tiny] {edits} (rest);
+  \draw[flow] (ws) -- node[right, font=\tiny] {events} (peer);
+  \draw[flow] ([xshift=-6mm]ws.north) -- ++(0,3.5) -| ([xshift=6mm]web.south);
+  \draw[flow] (rest) -- (ws);
+  \draw[plan] (ws) -- (rev);
+  \draw[both] (rest) -- (db);
+  \draw[plan] (tele) -- (rev);
+  \draw[plan] (esp) -- (tele);
+\end{tikzpicture}
+\caption{Three-tier architecture. Shaded solid boxes run in the repository today, dashed boxes are planned, and the dotted Redis container is provisioned but unused.}
+\label{fig:architecture}
+\end{figure}
+
+\section{Implementation}
+\subsection{The PipeLab Baseline}
+The front end (about 3,700 lines of TypeScript) renders a domain graph, free of Three.js state, through React Three Fiber and a Zustand store. Each component has a stable identifier, one of six types, a material, a pressure rating, and named ports with a local position, direction, and diameter. Connections reference component and port identifiers, never visual proximity alone. The back end is a FastAPI service of about 400 lines of Python with 16 HTTP routes and one WebSocket route, run by Docker Compose with PostgreSQL. Clients load a project, send edits through REST, and subscribe to \texttt{/ws/projects/\{id\}} for events in a \{\texttt{version}, \texttt{type}, \texttt{project\_id}, \texttt{payload}\} envelope. Table~\ref{tab:status} maps the design against the repository.
+
+\begin{table}[!t]
+\caption{Design Elements Against the Repository}
+\label{tab:status}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}p{0.34\columnwidth}Yl@{}}
+\toprule
+\textbf{Element} & \textbf{In the code today} & \textbf{Status}\\
+\midrule
+Component-port graph & Stable IDs, typed ports & Built\\
+Event channel & Four-field envelope, version 1 & Built\\
+Client event handling & Applies payloads in place & Built\\
+Persistence & PostgreSQL, SQLite fallback & Built\\
+Simulator & Least-loss heuristic, no solver & Demo only\\
+Mesh import & Local to one browser & Partial\\
+Broker fan-out & Redis runs, nothing calls it & Unused\\
+Revision, origin, sequence & Absent from the envelope & Planned\\
+Field ownership & \texttt{PUT} replaces the whole row & Planned\\
+Snapshot and replay & No reconnect logic & Planned\\
+Authentication & None; CORS open to all & Planned\\
+ESP32, telemetry route & Absent & Planned\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Simulator}
+The API computes all results. It keeps only joints whose two ports lie within 0.2~m of each other and runs a heap-based least-cost search from the tank $s$. A closed valve or tap is reached, so its inlet stays pressurized, but it is never passed. For each reachable component $i$,
+\begin{gather}
+L_i=\min_{\pi:\,s\rightsquigarrow i}\;\sum_{j\in\pi,\,j\neq i}\lambda_j, \label{eq:loss}\\
+p_i=\max\bigl(0,\,P_s-L_i\bigr),\qquad q_i=\frac{o_i\,p_i}{\max(1,\,r_i)}, \label{eq:sim}
+\end{gather}
+where $\pi$ is a path over valid joints, $\lambda_j$ is the stored pressure loss of part $j$ (by default 2~psi for a pipe and 1~psi for a valve), $P_s$ is the source pressure, $o_i$ is the opening, and $r_i$ is the flow resistance. Tanks and closed parts carry no flow. A part warns above 82\% of its rating and fails above it, or sooner once age and fluid wear down its health. Open ports on pressurized parts become leaks, and the first failed part is named as the root cause. The model is a heuristic with no demand and no flow-dependent head loss, so a solver such as EPANET \cite{rossman2020epanet} can replace it behind the same graph.
+
+\subsection{Update Path and Edge Tier}
+The writer sends the full component in a \texttt{PUT}. The service replaces the row, commits, sends \texttt{component\_updated} with the stored component to each subscriber in turn, and then answers the writer. The browser applies that payload to its store and skips components with a local write still in flight. An earlier client re-fetched the whole project instead, a path we keep as an ablation. The planned ESP32 node will count flow-sensor pulses in an interrupt routine, read analog pressure, and send a capture time, a sequence number, and quality flags to a telemetry endpoint limited to telemetry-owned fields.
+
+\section{Evaluation Method}
+\label{sec:method}
+\textbf{RQ1:} Do client edits converge to one authoritative state, in normal use and after reconnects? \textbf{RQ2:} What latency and delivery does the service show as clients are added? \textbf{RQ3:} What frame rate and load size does the configurator achieve? \textbf{RQ4:} Which constraints limit larger networks, more clients, and live telemetry? Our targets are 100~ms from sensor capture to visible update, the real-time bound used in \cite{hlayel2025latency}, and 60 frames per second (FPS).
+
+All experiments ran on one laptop (Intel Core i5-10300H, 16~GB of RAM, Arch-based Linux) with the repository's Compose stack: one uvicorn worker on Python 3.12 and PostgreSQL 16, running the current code mounted read-only. Clients ran on the same machine over loopback, and each latency was taken on one monotonic clock in the test client. \emph{E1} sweeps the seed network's source pressure from 0 to 300~psi in 0.1~psi steps. \emph{E2} times the simulator on series chains of 5 to 2,000 components. \emph{E3} sends \rttN{} simulation requests. \emph{E4} measures action-to-peer latency for 1 to 50 subscribers, with 300 closed-loop updates in each of three runs, for three series: the \texttt{component\_updated} event that the browser now applies, the event plus the project fetch of the earlier client, and a \texttt{simulation\_completed} event. \emph{E5} has two clients edit different fields of one component from one snapshot in \lostTrials{} trials per arm, then counts events recovered after a disconnection. \emph{E6} opens and closes sockets from eight tasks during back-to-back writes for 60~s, with 25 steady subscribers. \emph{E7} measures the production bundle and the frame rate in Chromium at 1280$\times$800 for 5 to 200 components, rendered on the laptop's \gpuName{}. E3 and E4 cover only the client-service-client path, so they show the service's share of the 100~ms budget, not whether the target is met.
+
+\section{Results}
+\label{sec:results}
+\subsection{Simulator Behavior}
+\label{sec:simresults}
+Fig.~\ref{fig:sim}(a) shows the seed network at 40~psi. Pressure falls monotonically from \pressTank~psi at the tank to \pressTap~psi at the tap, as losses accumulate along the path of \eqref{eq:loss}. Flow is not conserved: in a series run without branches it ranges from \flowValve{} at the valve to \flowPipeA{} at Pipe~A, because \eqref{eq:sim} derives flow from each part's own pressure and resistance, not from a mass balance. In Fig.~\ref{fig:sim}(b), Pipe~A warns at \onsetWarnPipeA~psi and fails at \onsetFailPipeA~psi, followed by Pipe~B, the tap, the valve, and the tank, in the order of each rating plus the loss upstream of it. Closing the valve at 40~psi kept its inlet at \closedValve~psi and cut the tap flow to \closedTap, so isolation works. The outputs suit visualization and fault tracing, not engineering conclusions.
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[paperaxis, width=\columnwidth, height=3.6cm, ybar, bar width=6pt, ymin=0, ymax=56, xtick=data, xticklabels from table={\tableProfile}{label}, ylabel={psi or model units}, title={(a) Pressure and flow at a 40~psi source}, nodes near coords, nodes near coords style={font=\tiny}, enlarge x limits=0.12, legend style={at={(1,0.98)}, anchor=north east, legend columns=2, /tikz/every even column/.append style={column sep=4pt}}, area legend]
+\addplot[fill=seriesA, draw=none] table[x expr=\coordindex, y=pressure]{\tableProfile};
+\addplot[fill=seriesB, draw=none] table[x expr=\coordindex, y=flow]{\tableProfile};
+\legend{Pressure, Flow}
+\end{axis}
+\end{tikzpicture}\\[1mm]
+\begin{tikzpicture}
+\begin{axis}[paperaxis, width=\columnwidth, height=3.4cm, xbar stacked, bar width=6pt, xmin=0, xmax=300, ytick=data, yticklabels from table={\tableBands}{label}, xlabel={Source pressure (psi)}, title={(b) Status against source pressure}, legend style={at={(0.5,-0.5)}, anchor=north, legend columns=3, /tikz/every even column/.append style={column sep=4pt}}, enlarge y limits=0.14, area legend]
+\addplot[fill=statusNormal, draw=ink, very thin] table[y expr=\coordindex, x=normal]{\tableBands};
+\addplot[fill=statusWarning, draw=ink, very thin] table[y expr=\coordindex, x=warning]{\tableBands};
+\addplot[fill=statusFailed, draw=ink, very thin] table[y expr=\coordindex, x=failed]{\tableBands};
+\legend{Normal, Warning, Failed}
+\end{axis}
+\end{tikzpicture}
+\caption{Simulator output on the seed network (E1). Pressure falls monotonically, but flow varies along a series path, so the model is not physically consistent. Thresholds fall in the order set by each part's rating and upstream loss.}
+\label{fig:sim}
+\end{figure}
+
+\subsection{Latency and Fan-Out}
+A simulation request took \rttPfifty~ms at the median and \rttPninetynine~ms at the 99th percentile for a \simBytes-byte response. In Fig.~\ref{fig:latency}, event delivery, now the browser's path, barely moved with client count: the median rose from \fanEventPfiftyA~ms at one client to \fanEventPfiftyF~ms at 50, with a 95th percentile of \fanEventPninetyfiveF~ms. Sending to each socket in turn is not a bottleneck at this scale. In the earlier client every peer re-fetched the project at once, so requests queued at one worker; its median grew from \fanGetPfiftyA~ms at one client to \fanGetPfiftyF~ms at 50, and its 95th percentile reached \fanGetPninetyfiveE~ms at 25 clients and \fanGetPninetyfiveF~ms at 50. A \texttt{simulation\_completed} event carries its result and took \fanSimPfiftyF~ms at 50 clients for a \fanSimBytes-byte payload. Clients received \fanDelivered{} updates with \fanTimeouts{} timeouts.
+
+E6 exposed a fault in the broadcast loop. At \churnJoinRate{} socket joins per second, \churnFailed{} of \churnUpdates{} writes (\churnFailPct\%) failed: \churnErrors{} returned HTTP 500 and \churnDropped{} found their connection closed. The service iterates over the live subscriber set while awaiting each send, so a socket that joins or leaves mid-broadcast raises an exception after the edit has been committed, and the writer cannot tell whether it took effect.
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[paperaxis, width=\columnwidth, height=4.5cm, xmode=log, ymode=log, log basis x=10, log basis y=10, xtick={1,2,5,10,25,50}, xticklabels={1,2,5,10,25,50}, xmin=0.85, xmax=60, ymin=3, ymax=1000, ytick={5,10,20,50,100,200,500}, yticklabels={5,10,20,50,100,200,500}, minor tick style={draw=none}, ymajorgrids, xlabel={Subscribed clients}, ylabel={Action to peer (ms, log scale)}, legend style={at={(0.02,0.98)}, anchor=north west}, legend cell align=left, error bars/y dir=plus, error bars/y explicit, error bars/error bar style={thin}]
+\addplot[seriesB, thick, densely dashed, mark=square*, mark size=1.7pt, mark options={solid}] table[x=clients, y=p50, y error=err]{\tableFanGet};
+\addplot[seriesC, thick, densely dotted, mark=triangle*, mark size=2.1pt, mark options={solid}] table[x=clients, y=p50, y error=err]{\tableFanSim};
+\addplot[seriesA, thick, mark=*, mark size=1.6pt] table[x=clients, y=p50, y error=err]{\tableFanEvent};
+\addplot[ink, thin, dashed, forget plot] coordinates {(0.85,100) (60,100)};
+\node[font=\tiny, text=ink, anchor=south west, inner sep=1pt] at (axis cs:0.85,100) {100~ms budget for the whole sensor path};
+\legend{Event plus GET (earlier client), Simulation event, Update event (current client)}
+\end{axis}
+\end{tikzpicture}
+\caption{Action-to-peer latency on loopback (E4). Markers show medians and error bars reach the 95th percentile. The 100~ms line is context only: the target covers the full sensor path, which this experiment does not.}
+\label{fig:latency}
+\end{figure}
+
+\subsection{Simulator Scaling and Rendering}
+Fig.~\ref{fig:scale}(a) shows simulator runtime: \scaleFive~ms for five components, \scaleOneK~ms at 1,000, and \scaleTwoK~ms at 2,000. Doubling the network multiplied runtime by \scaleDoubling, and the fitted log-log slope above 100 components is \scaleSlope, so growth is near-linear; an earlier version scanned the whole result list once per component and grew quadratically. The production bundle is \bundleKB~KiB, or \bundleGzKB~KiB compressed. In Fig.~\ref{fig:scale}(b), the mean frame rate was \fpsIdleFive~FPS for five components, the 144~Hz panel's limit, and \fpsIdleFifty~FPS at 50, but fell to \fpsIdleHundred{} at 100 and \fpsIdleTwoHundred~FPS at 200, roughly in inverse proportion to scene size. The 60~FPS target therefore holds only up to about 50 components (RQ3). Simulating made no material difference, since results come from the API. The scenes are synthetic rows of pipes, and we have not yet profiled where the frame time goes.
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[paperaxis, name=sa, width=0.54\columnwidth, height=4.2cm, xmode=log, ymode=log, log basis x=10, log basis y=10, xlabel={Components}, ylabel={Median runtime (ms)}, title={(a) Simulator}, ymajorgrids, minor tick style={draw=none}]
+\addplot[seriesA, thick, mark=*, mark size=1.5pt] table[x=n, y=median]{\tableScale};
+\end{axis}
+\begin{axis}[paperaxis, name=sb, at={(sa.east)}, anchor=west, xshift=11mm, width=0.54\columnwidth, height=4.2cm, xlabel={Components}, ylabel={Frames per second}, title={(b) Browser}, xmin=0, xmax=210, ymin=0, ymax=160, xtick={5,50,100,200}, ymajorgrids, legend style={at={(0.5,-0.42)}, anchor=north, legend columns=2, /tikz/every even column/.append style={column sep=3pt}}]
+\addplot[seriesA, thick, mark=*, mark size=1.5pt] table[x=n, y=idle]{\tableFrames};
+\addplot[seriesB, thick, densely dashed, mark=square*, mark size=1.5pt, mark options={solid}] table[x=n, y=sim]{\tableFrames};
+\addplot[ink, thin, dashed, forget plot] coordinates {(5,60) (200,60)};
+\ifdefined\framesMissing\else\legend{Idle, Simulating}\fi
+\end{axis}
+\end{tikzpicture}
+\caption{(a) Simulator runtime on series chains (E2). (b) Mean frame rate of the production build in Chromium (E7); the dashed line marks the 60~FPS target.}
+\label{fig:scale}
+\end{figure}
+
+\subsection{State Convergence}
+\label{sec:convergence}
+Table~\ref{tab:convergence} gives the E5 results. When two clients edited different fields from one snapshot, one edit was lost in every trial, because \texttt{PUT} replaces the whole row: concurrent writes split the losses between the two fields, and sequential writes always lost the first edit. Re-reading before writing lost nothing. A client that disconnected received none of the \awaySent{} events sent in its absence, since the service keeps no history and the browser has no reconnect handler. Convergence thus holds only while clients stay connected and never write from stale state (RQ1).
+
+\begin{table}[!t]
+\caption{State Convergence Without Revisions (E5)}
+\label{tab:convergence}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}Yrr@{}}
+\toprule
+\textbf{Scenario} & \textbf{Trials} & \textbf{Data lost}\\
+\midrule
+Stale snapshot, concurrent writes & \lostTrials & \lostConc\\
+Stale snapshot, sequential writes & \lostTrials & \lostSeq\\
+Fresh read before writing (control) & \lostTrials & \lostFresh\\
+\midrule
+\textbf{Scenario} & \textbf{Sent} & \textbf{Received}\\
+\midrule
+Connected client (control) & \awaySent & \awayControl\\
+Disconnected, then reconnected & \awaySent & \awayReplayed\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Discussion and Limitations}
+Applying the payload that the event already carries cut the 50-client median from \fanGetPfiftyF~ms to \fanEventPfiftyF~ms without new infrastructure, so Redis can stay out of the design until a multi-worker deployment needs it (RQ2). The churn failure needs only a copy of the subscriber set before sending, but it shows that delivery must be tested under membership change, not just steady load. For network size, rendering is the first limit (RQ4): the simulator handles 2,000 components in \scaleTwoK~ms, while the frame rate drops below 60~FPS beyond about 50. The service uses a small share of the 100~ms budget on loopback, but published ESP32 latencies near 300~ms \cite{amirkhanov2025evaluating} suggest that the wireless and protocol stages are the larger risk, which only hardware tests can settle.
+
+The lost-update result is the strongest argument for the synchronization design. Field-level patches would fix this case, revision checks would catch the rest \cite{kung1981optimistic,rfc9110}, and field ownership would keep telemetry from colliding with users. The reconnect result calls for a snapshot on connect at the very least.
+
+These numbers are lower bounds. Loopback hides wireless delay, loss, and jitter, and one machine hosted the service, the database, and all clients. Except in E7, the clients were Python processes, not browsers. E4 used closed-loop pacing, so it says nothing about overload, and E7 used one synthetic layout on one machine.
+
+\section{Conclusion and Future Work}
+SpatialTwin-IoT brings ESP32 sensing and Web3D configurators together around one device-independent model. Once the client applied event payloads directly, the PipeLab baseline delivered edits to 50 clients in single-digit milliseconds, and its simulator scaled near-linearly to 2,000 components. It also lost every edit made from a stale snapshot, recovered no events after a disconnection, and failed writes under socket churn, which confirms that revisions, ownership rules, and replay are needed. This work does not validate the 100~ms sensor-to-client target or any hydraulic result. Next we will fix the broadcast loop, add snapshots on connect and revisioned field updates, profile rendering, and build and bench-validate the ESP32 telemetry path.
+
+\section*{Acknowledgment}
+The authors thank the Department of Master of Computer Applications, RV College of Engineering\textsuperscript{\textregistered}, for laboratory access and academic guidance, and the open-source communities behind React Three Fiber, FastAPI, and PostgreSQL.
+
+\balance
+\begin{thebibliography}{19}
+\bibitem{grieves2017twin}
+M. Grieves and J. Vickers, ``Digital twin: Mitigating unpredictable, undesirable emergent behavior in complex systems,'' in \emph{Transdisciplinary Perspectives on Complex Systems}, F.-J. Kahlen, S. Flumerfelt, and A. Alves, Eds. Cham, Switzerland: Springer, 2017, pp. 85--113, doi: \href{https://doi.org/10.1007/978-3-319-38756-7_4}{10.1007/978-3-319-38756-7\_4}.
+
+\bibitem{maier2017esp32}
+A. Maier, A. Sharp, and Y. Vagapov, ``Comparative analysis and practical implementation of the ESP32 microcontroller module for the Internet of Things,'' in \emph{Proc. Internet Technol. Appl. (ITA)}, Wrexham, U.K., Sep. 2017, pp. 143--148, \doi{10.1109/ITECHA.2017.8101926}.
+
+\bibitem{evans2014web3d}
+A. Evans, M. Romeo, A. Bahrehmand, J. Agenjo, and J. Blat, ``3D graphics on the web: A survey,'' \emph{Comput. Graph.}, vol. 41, pp. 43--61, Jun. 2014, \doi{10.1016/j.cag.2014.02.002}.
+
+\bibitem{kritzinger2018classification}
+W. Kritzinger, M. Karner, G. Traar, J. Henjes, and W. Sihn, ``Digital twin in manufacturing: A categorical literature review and classification,'' \emph{IFAC-PapersOnLine}, vol. 51, no. 11, pp. 1016--1022, 2018, \doi{10.1016/j.ifacol.2018.08.474}.
+
+\bibitem{tao2019industry}
+F. Tao, H. Zhang, A. Liu, and A. Y. C. Nee, ``Digital twin in industry: State-of-the-art,'' \emph{IEEE Trans. Ind. Informat.}, vol. 15, no. 4, pp. 2405--2415, Apr. 2019, \doi{10.1109/TII.2018.2873186}.
+
+\bibitem{fuller2020enabling}
+A. Fuller, Z. Fan, C. Day, and C. Barlow, ``Digital twin: Enabling technologies, challenges and open research,'' \emph{IEEE Access}, vol. 8, pp. 108952--108971, 2020, \doi{10.1109/ACCESS.2020.2998358}.
+
+\bibitem{liang2020bridge}
+C.-J. Liang, W. McGee, C. Menassa, and V. Kamat, ``Bi-directional communication bridge for state synchronization between digital twin simulations and physical construction robots,'' in \emph{Proc. 37th Int. Symp. Autom. Robot. Constr. (ISARC)}, Kitakyushu, Japan, Oct. 2020, pp. 1480--1487, \doi{10.22260/ISARC2020/0205}.
+
+\bibitem{conejos2020water}
+P. Conejos Fuertes, F. Mart\'inez Alzamora, M. Herv\'as Carot, and J. C. Alonso Campos, ``Building and exploiting a digital twin for the management of drinking water distribution networks,'' \emph{Urban Water J.}, vol. 17, no. 8, pp. 704--713, 2020, \doi{10.1080/1573062X.2020.1771382}.
+
+\bibitem{li2025platform}
+H. Li and T. Hong, ``A digital twin platform for building performance monitoring and optimization: Performance simulation and case studies,'' \emph{Build. Simul.}, vol. 18, no. 6, pp. 1561--1579, Jun. 2025, \doi{10.1007/s12273-025-1290-2}.
+
+\bibitem{pesantez2022covid}
+J. E. Pesantez, F. Alghamdi, S. Sabu, G. Mahinthakumar, and E. Z. Berglund, ``Using a digital twin to explore water infrastructure impacts during the COVID-19 pandemic,'' \emph{Sustain. Cities Soc.}, vol. 77, Art. no. 103520, Feb. 2022, \doi{10.1016/j.scs.2021.103520}.
+
+\bibitem{rossman2020epanet}
+L. Rossman, H. Woo, M. Tryby, F. Shang, R. Janke, and T. Haxton, ``EPANET 2.2 user manual,'' U.S. Environmental Protection Agency, Washington, DC, USA, Rep. EPA/600/R-20/133, 2020. [Online]. Available: \url{https://cfpub.epa.gov/si/si_public_record_report.cfm?dirEntryId=348882&Lab=CESER}
+
+\bibitem{lei2022labs}
+Z. Lei, H. Zhou, W. Hu, and G.-P. Liu, ``Web-based digital twin online laboratories: Methodologies and implementation,'' \emph{Digital Twin}, vol. 2, Art. no. 3, 2022, \doi{10.12688/digitaltwin.17563.2}.
+
+\bibitem{leggett2025permafrost}
+H. Leggett, A. Bergstrom, O. Kuhlke, and S. Rowell, ``A permafrost tunnel digital twin: Web3D applications for infrastructure visualization and Arctic research,'' in \emph{Proc. 30th Int. Conf. 3D Web Technol.}, Sep. 2025, pp. 1--4, \doi{10.1145/3746237.3746291}.
+
+\bibitem{rfc6455}
+I. Fette and A. Melnikov, ``The WebSocket protocol,'' Internet Eng. Task Force, RFC 6455, Dec. 2011, \doi{10.17487/RFC6455}.
+
+\bibitem{hlayel2025latency}
+M. Hlayel, H. Mahdin, and H. A. Mohd Adam, ``Latency analysis of WebSocket and industrial protocols in real-time digital twin integration,'' \emph{Int. J. Eng. Trends Technol.}, vol. 73, no. 1, pp. 120--135, Jan. 2025, \doi{10.14445/22315381/IJETT-V73I1P110}.
+
+\bibitem{amirkhanov2025evaluating}
+B. Amirkhanov, G. Amirkhanova, M. Kunelbayev, S. Adilzhanova, and M. Tokhtassyn, ``Evaluating HTTP, MQTT over TCP and MQTT over WebSocket for digital twin applications: A comparative analysis on latency, stability, and integration,'' \emph{Int. J. Innov. Res. Sci. Stud.}, vol. 8, no. 1, pp. 679--694, Jan. 2025, \doi{10.53894/ijirss.v8i1.4414}.
+
+\bibitem{lamport1978time}
+L. Lamport, ``Time, clocks, and the ordering of events in a distributed system,'' \emph{Commun. ACM}, vol. 21, no. 7, pp. 558--565, Jul. 1978, \doi{10.1145/359545.359563}.
+
+\bibitem{kung1981optimistic}
+H. T. Kung and J. T. Robinson, ``On optimistic methods for concurrency control,'' \emph{ACM Trans. Database Syst.}, vol. 6, no. 2, pp. 213--226, Jun. 1981, \doi{10.1145/319566.319567}.
+
+\bibitem{rfc9110}
+R. Fielding, M. Nottingham, and J. Reschke, Eds., ``HTTP semantics,'' Internet Eng. Task Force, RFC 9110, Jun. 2022, \doi{10.17487/RFC9110}.
+\end{thebibliography}
+
+\end{document}

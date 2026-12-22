@@ -18,6 +18,7 @@ import {
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
+import { initials, inkOn, usePresence } from "../services/presence";
 import { useStore } from "../state/stores";
 import type {
   ComponentEntity,
@@ -803,7 +804,7 @@ function SceneContents() {
         <pointLight
           position={[-4, 4, 1]}
           intensity={18}
-          color="#7bb9bb"
+          color="#dfe6ff"
           distance={16}
         />
       )}
@@ -812,13 +813,14 @@ function SceneContents() {
         position={[0, -.04, 0]}
         cellSize={1}
         cellThickness={.55}
-        cellColor="#344447"
+        cellColor="#c3c9ce"
         sectionSize={5}
         sectionThickness={1.2}
-        sectionColor="#52696a"
+        sectionColor="#9097a0"
         fadeDistance={26}
         infiniteGrid
       />
+      <PeerTags />
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
         position={[0, 0, 0]}
@@ -1087,6 +1089,38 @@ function SceneContents() {
         panSpeed={.8}
         screenSpacePanning
       />
+    </>
+  );
+}
+
+/** Name tags over the parts other visitors are holding. */
+function PeerTags() {
+  const peers = usePresence((s) => s.peers);
+  const components = useStore((s) => s.components);
+  return (
+    <>
+      {Object.values(peers).map((peer) => {
+        const part = components.find((c) => c.id === peer.selected);
+        if (!part) return null;
+        return (
+          <Html
+            key={peer.id}
+            zIndexRange={[5, 0]}
+            center
+            position={[part.position[0], part.position[1] + 1.45, part.position[2]]}
+            distanceFactor={11}
+            style={{ pointerEvents: "none" }}
+          >
+            <span
+              className="peer-tag"
+              style={{ background: peer.color, color: inkOn(peer.color) }}
+            >
+              <i>{initials(peer.name)}</i>
+              {peer.name}
+            </span>
+          </Html>
+        );
+      })}
     </>
   );
 }

@@ -1,0 +1,6 @@
+order,id,type,pressure_psi,flow,status,health
+0,tank-main,tank,40.0,0,normal,100
+1,pipe-main,pipe,40.0,40.0,normal,99.2
+2,valve-main,valve,38.0,19.0,normal,100
+3,pipe-upper,pipe,37.0,37.0,normal,100
+4,tap-main,tap,35.0,35.0,normal,100

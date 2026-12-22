@@ -1,6 +1,27 @@
-# PipeLab — Hydraulic Systems Studio
+# PipeLab Supermarket
 
-PipeLab is a browser based plumbing network editor and digital twin prototype. It separates the scene renderer from the domain model and hydraulic graph so alternate clients (including AR/MR viewers) can consume the same project state later.
+PipeLab is a browser-based plumbing network editor and digital twin prototype. It is the Web3D client tier of the **SpatialTwin-IoT** framework (paper in [`docs/paper`](docs/paper)). The scene renderer is kept separate from the domain model and hydraulic graph, so other clients, including AR/MR viewers, can use the same project state later.
+
+The interface is styled as a fluid-parts supermarket that every visitor shares:
+
+- **Entrance.** Pick a colour and a name. That pair is your client *origin* and travels with your presence events.
+- **Visitors.** Everyone in the project appears in the top bar. A tag in their colour floats over the part they are holding. Presence uses the existing v1 WebSocket envelope: the service already relays client events, so the backend needed no change.
+- **Aisles 1–4.** Build, Simulate, Diagnose and Repair.
+- **Shelf.** Each part has a price tag that shows its rated PSI and a barcode generated from its SKU (type, material, size).
+- **Cart.** A receipt shows the bill of materials and an event log with each event's origin.
+- **Directory.** Shows what is built and what is still on order (paper Table I), with the paper's measured results.
+- **Field ownership.** Labels separate the fields you own from the sensor fields that the ESP32 tier will own.
+
+Component add, update and remove events are applied in place. Earlier, every event re-fetched the whole project: the paper's E4 measured 6.3 ms median with in-place updates against 132.8 ms with re-fetching, at 50 clients.
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `src/` | React Three Fiber front end (domain, scene, state, services, ui) |
+| `backend/` | FastAPI service, persistence, simulator, WebSocket events |
+| `simulation/` | Benchmark harness and results for experiments E1–E7 ([README](simulation/README.md)) |
+| `docs/paper/` | SpatialTwin-IoT paper source, PDF, figures and drafts ([README](docs/README.md)) |
 
 ## Architecture
 

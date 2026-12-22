@@ -19,6 +19,7 @@ import {
 import type { PlacementProbe, PlacementSnap } from "../domain/placement";
 import * as THREE from "three";
 import { projectApi } from "../services/api";
+import { usePresence } from "../services/presence";
 import type { SimulatedLeak } from "../services/api";
 import { storeAsset } from "../services/assetStorage";
 import {
@@ -396,6 +397,54 @@ export const useStore = create<Store>((set, get) => ({
       projectApi.subscribe(
         project.id,
         (event) => {
+          if (event.type === "presence" || event.type === "presence_leave") {
+            usePresence.getState().receive(event);
+            return;
+          }
+          usePresence.getState().record(event.type.replace(/_/g, " "), "service");
+          // Apply component payloads in place instead of re-fetching the whole
+          // project (paper E4: 6.3 ms vs 132.8 ms median at 50 clients).
+          if (
+            (event.type === "component_updated" ||
+              event.type === "component_added") && event.payload
+          ) {
+            const incoming = projectApi.fromComponent(
+              event.payload as unknown as Parameters<typeof projectApi.fromComponent>[0],
+            );
+            const current = get().components;
+            const known = current.find((c) => c.id === incoming.id);
+            set({
+              components: known
+                ? current.map((c) =>
+                  c.id === incoming.id
+                    ? {
+                      ...incoming,
+                      // Keep live simulation readings; the stored row has none.
+                      pressure: c.pressure,
+                      flow: c.flow,
+                      status: c.status,
+                      health: c.health,
+                      lifeDays: c.lifeDays,
+                    }
+                    : c
+                )
+                : [...current, incoming],
+            });
+            return;
+          }
+          if (event.type === "component_removed" && event.payload) {
+            const removed = String(
+              (event.payload as unknown as { component_id?: string }).component_id,
+            );
+            set({
+              components: get().components.filter((c) => c.id !== removed),
+              connections: get().connections.filter((c) =>
+                c.fromComponent !== removed && c.toComponent !== removed
+              ),
+              selected: get().selected === removed ? null : get().selected,
+            });
+            return;
+          }
           if (event.type === "simulation_completed" && event.payload) {
             set({
               components: event.payload.components.map((component) => ({
@@ -425,6 +474,7 @@ export const useStore = create<Store>((set, get) => ({
             apiStatus: "error",
             apiError: "The project event socket disconnected.",
           }),
+        () => usePresence.getState().join(project.id),
       );
     } catch (error) {
       syncError(set, error);
