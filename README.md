@@ -20,6 +20,8 @@ Component and joint events are applied in place. Earlier, every event re-fetched
 | --- | --- |
 | `src/` | React Three Fiber front end (domain, scene, state, services, ui) |
 | `backend/` | FastAPI service, persistence, simulator, WebSocket events |
+| `unity/PipeLabXR/` | Unity 2022.3 client for phones (AR), HoloLens 2 and XREAL One Pro, in sync with the web ([README](unity/PipeLabXR/README.md)) |
+| `shared/` | Files every client reads: the parts and fluids catalogue, the port-position fixture, the OpenAPI contract, the printed marker |
 | `simulation/` | Benchmark harness and results for experiments E1–E7 ([README](simulation/README.md)) |
 | `docs/` | Four versioned papers: PipeLab (IEEE conference), SpatialTwin-XR (IEEE Access), leak detection (Elsevier), book chapter (Springer). See [docs/README.md](docs/README.md) and [PUBLICATIONS.md](docs/PUBLICATIONS.md) |
 
@@ -78,6 +80,13 @@ Add a typed `ComponentType`, a catalog `ComponentDefinition` containing ports an
 
 The asset metadata API stores a model reference separately from component simulation definitions. The prototype does not yet accept binary uploads or render imported assets. A production importer should validate GLB/glTF (preferred) and OBJ files, store them in object storage, and require users to define ports, pressure rating, resistance, material and dimensions before an asset can participate in simulation. Model metadata does not implicitly make geometry simulation-ready.
 
-## AR/MR path
+## Phones, HoloLens 2 and XREAL
 
-Browser, HoloLens and XREAL clients should join the same project API/WebSocket and render stable domain component IDs in their own coordinate systems. Persist domain entities and connections rather than Three.js serialization; add explicit spatial anchors/coordinate transforms for device alignment when WebXR/device clients are introduced.
+`unity/PipeLabXR` is the Unity 2022.3 client. It joins the same project through the same API and event stream as the browser (origin kind `unity`). It mirrors every change in order, makes revision-checked edits, and shows each device in the web's presence list.
+
+In the web editor, **On device** gives the join QR code and a printable sheet:
+
+- phones and XREAL anchor the model on the printed marker;
+- HoloLens 2 joins and anchors on the QR code itself.
+
+Setup per device is in [unity/PipeLabXR/README.md](unity/PipeLabXR/README.md). Start the service with `--host 0.0.0.0` so devices on the Wi-Fi can reach it.

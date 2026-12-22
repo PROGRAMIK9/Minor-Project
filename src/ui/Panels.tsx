@@ -174,7 +174,7 @@ export function PresenceStack({ onEditSelf }: { onEditSelf: () => void }) {
               key={p.id}
               className="face"
               style={{ background: p.color, color: inkOn(p.color) }}
-              title={holding ? `${p.name} · editing ${holding}` : p.name}
+              title={[p.name, p.device && `on ${p.device}`, holding && `editing ${holding}`].filter(Boolean).join(" · ")}
             >
               {initials(p.name)}
             </span>

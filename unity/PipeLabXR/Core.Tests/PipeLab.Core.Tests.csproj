@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Compiles PipeLab.Core and its EditMode tests outside Unity, so CI can run them
+    without an editor licence:  dotnet test unity/PipeLabXR/Core.Tests
+    C# 9 is what Unity 2022.3 compiles; anything newer would build here and fail there.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Assets/PipeLab/Core/**/*.cs" />
+    <Compile Include="../Assets/PipeLab/Tests/Editor/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Unity ships Newtonsoft.Json 13.0.2 (com.unity.nuget.newtonsoft-json 3.2.1) and NUnit 3.5. -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.2" />
+    <PackageReference Include="NUnit" Version="3.14.0" />
+    <PackageReference Include="NUnit3TestAdapter" Version="4.6.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+  </ItemGroup>
+</Project>

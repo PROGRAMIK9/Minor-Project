@@ -11,6 +11,7 @@ import {
   CircleHelp,
   Expand,
   Gauge,
+  Glasses,
   Grid2X2,
   Layers3,
   Link2,
@@ -36,6 +37,7 @@ import {
   Zap,
 } from "lucide-react";
 import NetworkScene from "../scene/NetworkScene";
+import DeviceDialog from "./DeviceDialog";
 import { catalog, FLUID_GROUPS, fluidFor, fluids, networkFluid } from "../domain/catalog";
 import {
   hasVariants,
@@ -164,6 +166,8 @@ export default function App() {
   const [gateOpen, setGateOpen] = useState(false);
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [directoryOpen, setDirectoryOpen] = useState(false);
+  const [deviceOpen, setDeviceOpen] = useState(false);
+  const projectId = useStore((s) => s.projectId);
   const selected = components.find((c) => c.id === selectedId);
   const exploded = explode > 0;
 
@@ -308,6 +312,13 @@ export default function App() {
         </button>
         <div className="top-actions">
           <PresenceStack onEditSelf={() => setGateOpen(true)} />
+          <button
+            className="btn ghost device-btn"
+            onClick={() => setDeviceOpen(true)}
+            title="Join this project from a phone, HoloLens 2 or XREAL One Pro"
+          >
+            <Glasses size={15} /> <span>On device</span>
+          </button>
           <button
             className="btn ghost status-btn"
             onClick={() => setDirectoryOpen(true)}
@@ -1310,6 +1321,7 @@ export default function App() {
       {notice && <div className="toast">{notice}</div>}
       {receiptOpen && <PartsList onClose={() => setReceiptOpen(false)} />}
       {directoryOpen && <BuildStatus onClose={() => setDirectoryOpen(false)} />}
+      {deviceOpen && <DeviceDialog projectId={projectId} onClose={() => setDeviceOpen(false)} />}
       {(!visitor || gateOpen) && (
         <Gate onClose={visitor ? () => setGateOpen(false) : undefined} />
       )}

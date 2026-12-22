@@ -42,6 +42,18 @@ jobs:
       - name: Solver validation (E8)
         run: python simulation/bench_solver.py backend "$RUNNER_TEMP/sim"
 
+  unity-core:
+    # The Unity client's engine-free core and its EditMode tests, compiled with
+    # C# 9 (what Unity 2022.3 uses) outside the editor, so no licence is needed.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Core tests (port fixture, mirror order, conflicts, catalogue)
+        run: dotnet test unity/PipeLabXR/Core.Tests --nologo
+
   papers:
     runs-on: ubuntu-latest
     strategy:

@@ -1350,8 +1350,60 @@ textarea.input { height: auto; padding: var(--sp-2); resize: vertical; }
 /* Print the parts list alone. */
 @media print {
   body * { visibility: hidden; }
-  .partslist-wrap, .partslist-wrap * { visibility: visible; }
+  body:not(.print-device-sheet) .partslist-wrap, body:not(.print-device-sheet) .partslist-wrap * { visibility: visible; }
   .partslist-wrap { position: absolute; inset: 0 auto auto 0; width: 100%; filter: none; animation: none; }
   .partslist-close, .partslist-actions { display: none; }
 }
 .partslist-actions { display: flex; gap: var(--sp-2); margin: var(--sp-3) 0; }
+
+/* ---- Open on device ---------------------------------------------------- */
+.device-backdrop { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: #0e101259; padding: var(--sp-4); }
+.device-dialog {
+  width: min(760px, 100%);
+  max-height: 92vh;
+  overflow: auto;
+  padding: var(--sp-5);
+  border: 1px solid var(--ink);
+  border-radius: var(--r-lg);
+  background: var(--panel);
+  box-shadow: var(--shadow-2);
+}
+.device-head { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: var(--sp-4); }
+.device-head h2 { margin: 4px 0 0; font-size: 26px; font-weight: 900; letter-spacing: -.02em; line-height: 1; }
+.device-body { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: var(--sp-5); align-items: start; }
+.device-qr { margin: 0; display: grid; gap: var(--sp-2); }
+.device-qr img, .device-qr-wait { width: 100%; aspect-ratio: 1; border: 2px solid var(--ink); border-radius: var(--r-sm); background: #fff; image-rendering: pixelated; }
+.device-qr figcaption { font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.4; }
+.device-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); min-width: 0; }
+.device-field { display: grid; gap: 6px; }
+.device-field span { font-family: var(--font-mono); font-size: 9px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.device-note { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.5; }
+.device-note code.nowrap { white-space: nowrap; font-family: var(--font-mono); font-size: 11px; }
+.device-note.warn { padding: var(--sp-2) var(--sp-3); border-left: 3px solid var(--warn); background: var(--warn-weak); color: var(--ink); }
+.device-link { display: flex; gap: var(--sp-2); align-items: center; }
+.device-link code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 8px; border: 1px dashed var(--rule-strong); border-radius: var(--r-sm); font-family: var(--font-mono); font-size: 11px; color: var(--ink-2); }
+.device-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--sp-2); counter-reset: none; }
+.device-steps li { font-size: var(--fs-sm); line-height: 1.45; color: var(--ink-2); padding-bottom: var(--sp-2); border-bottom: 1px dashed var(--rule); }
+.device-steps b { display: block; color: var(--ink); font-weight: 800; }
+.device-side .btn.primary { justify-self: start; }
+.device-sheet { display: none; }
+@media (max-width: 640px) {
+  .device-body { grid-template-columns: 1fr; }
+  .device-qr { max-width: 260px; }
+  .device-btn span { display: none; }
+}
+@media print {
+  body.print-device-sheet .device-backdrop { position: static; background: none; padding: 0; display: block; }
+  body.print-device-sheet .device-dialog { display: none; }
+  body.print-device-sheet .device-sheet, body.print-device-sheet .device-sheet * { visibility: visible; }
+  body.print-device-sheet .device-sheet { display: block; position: absolute; inset: 0 auto auto 0; width: 180mm; padding: 6mm 10mm; color: #000; font-family: var(--font-sans); }
+  .device-sheet h1 { margin: 0 0 4mm; font-size: 18pt; font-weight: 900; }
+  .device-sheet p { margin: 0 0 4mm; font-size: 10pt; line-height: 1.4; }
+  .device-sheet-row { display: flex; flex-direction: column; gap: 6mm; }
+  .device-sheet figure { margin: 0; }
+  .device-sheet figcaption { margin-top: 2mm; font-size: 9pt; }
+  .sheet-marker { width: 150mm; height: 150mm; display: block; }
+  .sheet-qr-figure { display: flex; gap: 6mm; align-items: flex-end; }
+  .sheet-qr { width: 70mm; height: 70mm; display: block; flex: none; }
+  .sheet-link { display: block; margin-top: 3mm; font-family: var(--font-mono); font-size: 7pt; word-break: break-all; }
+}

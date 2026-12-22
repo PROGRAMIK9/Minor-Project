@@ -1,0 +1,16 @@
+{
+  "name": "PipeLab.HoloLens",
+  "rootNamespace": "PipeLab.HoloLens",
+  "references": ["PipeLab.Core", "PipeLab.Runtime", "Microsoft.MixedReality.OpenXR", "Unity.XR.ARFoundation", "Unity.XR.ARSubsystems"],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "autoReferenced": true,
+  "defineConstraints": ["PIPELAB_MROPENXR", "PIPELAB_ARF"],
+  "versionDefines": [
+    { "name": "com.microsoft.mixedreality.openxr", "expression": "1.9.0", "define": "PIPELAB_MROPENXR" },
+    { "name": "com.unity.xr.arfoundation", "expression": "5.0.0", "define": "PIPELAB_ARF" }
+  ],
+  "noEngineReferences": false
+}

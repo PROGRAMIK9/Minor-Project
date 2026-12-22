@@ -5,6 +5,8 @@ const defaultApiUrl = typeof window === 'undefined'
   ? 'http://localhost:8000'
   : `${window.location.protocol}//${window.location.hostname}:8000`;
 const baseUrl = (import.meta.env.VITE_API_URL ?? defaultApiUrl).replace(/\/$/, '');
+/** The service as this browser reaches it; devices on the Wi-Fi may need another address. */
+export const apiBaseUrl = baseUrl;
 const socketUrl = baseUrl.replace(/^http/, 'ws');
 let socket: WebSocket | null = null;
 let closeSubscription: (() => void) | null = null;

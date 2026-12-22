@@ -21,6 +21,8 @@ export interface Visitor {
 export interface Peer extends Visitor {
   selected: string | null;
   seenAt: number;
+  /** Set by the Unity client: "HoloLens 2", "XREAL One Pro", "Phone". Absent for browsers. */
+  device?: string;
 }
 
 export interface TwinEvent {
@@ -139,10 +141,12 @@ export const usePresence = create<PresenceState>((set, get) => ({
       color: String(payload.color),
       selected: payload.selected ?? null,
       seenAt: Date.now(),
+      ...(payload.device ? { device: String(payload.device).slice(0, 24) } : {}),
     };
     set({ peers });
     if (!known) {
-      get().record("joined the project", peers[payload.id].name, peers[payload.id].color);
+      const peer = peers[payload.id];
+      get().record(peer.device ? `joined from ${peer.device}` : "joined the project", peer.name, peer.color);
       // Answer so the newcomer learns about us without waiting a heartbeat.
       get().announce();
     }
