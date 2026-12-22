@@ -90,8 +90,25 @@ type PresenceState = {
 
 let seq = 0;
 
+/**
+ * No sign-in: each browser gets an anonymous identity on first visit. The sync
+ * protocol needs it to tell its own edits from others' (X-Client-Id); nobody is
+ * asked for a name.
+ */
+const ensureVisitor = (): Visitor => {
+  const existing = readVisitor();
+  if (existing) return existing;
+  const visitor = { id: newId(), name: "Web editor", color: "#1D3BFF" };
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(visitor));
+  } catch {
+    /* private mode: an id for this session only */
+  }
+  return visitor;
+};
+
 export const usePresence = create<PresenceState>((set, get) => ({
-  visitor: readVisitor(),
+  visitor: ensureVisitor(),
   peers: {},
   log: [],
   projectId: null,
@@ -129,7 +146,7 @@ export const usePresence = create<PresenceState>((set, get) => ({
     const peers = { ...get().peers };
     const known = peers[payload.id];
     if (event.type === "presence_leave") {
-      if (known) get().record("left the project", known.name, known.color);
+      if (known?.device) get().record(`${known.device} disconnected`, known.name, known.color);
       delete peers[payload.id];
       set({ peers });
       return;
@@ -146,7 +163,8 @@ export const usePresence = create<PresenceState>((set, get) => ({
     set({ peers });
     if (!known) {
       const peer = peers[payload.id];
-      get().record(peer.device ? `joined from ${peer.device}` : "joined the project", peer.name, peer.color);
+      // Only devices are worth a line in the log; another browser tab is not news.
+      if (peer.device) get().record(`${peer.device} connected`, peer.name, peer.color);
       // Answer so the newcomer learns about us without waiting a heartbeat.
       get().announce();
     }

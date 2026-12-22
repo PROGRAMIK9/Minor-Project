@@ -1,17 +1,21 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
-import { Copy, Printer, X } from "lucide-react";
+import { Copy, Printer, RefreshCw, X } from "lucide-react";
 import markerUrl from "../../shared/marker/pipelab-marker.png";
 import { apiBaseUrl } from "../services/api";
 
 const STORAGE_KEY = "pipelab.deviceApi";
 const LOCAL = /^(localhost|127\.|\[::1\]|0\.0\.0\.0)/;
 
-/** The link the Unity app opens: pipelab://join?api=…&project=… (also read by HoloLens from the QR code). */
-export const joinLink = (api: string, project: string) =>
-  `pipelab://join?api=${encodeURIComponent(api.replace(/\/$/, ""))}&project=${encodeURIComponent(project)}`;
+/**
+ * What the QR code holds: the service's own join page. A phone camera opens an
+ * http link (it may ignore pipelab://), and the page hands over to the app;
+ * HoloLens 2 reads the same URL straight from the code.
+ */
+export const joinUrl = (api: string, project: string) =>
+  `${api.replace(/\/$/, "")}/join?project=${encodeURIComponent(project)}`;
 
-const isLocal = (url: string) => {
+export const isLocal = (url: string) => {
   try {
     return LOCAL.test(new URL(url).hostname);
   } catch {
@@ -19,20 +23,52 @@ const isLocal = (url: string) => {
   }
 };
 
+type Network = { public_url: string | null; addresses: { url: string; reachable: boolean }[]; suggested: string | null };
+type Check = "checking" | "ok" | "listens-locally" | "no-network" | "manual";
+
 /**
- * "Open on device": the QR code that joins this project from a phone, HoloLens 2
- * or XREAL One Pro, and a printable sheet with the registration marker.
+ * "On device": the QR code that joins this project from a phone, HoloLens 2
+ * or XREAL One Pro, and a printable sheet with the registration marker. The
+ * service reports its own Wi-Fi address and whether devices can reach it.
  */
 export default function DeviceDialog({ projectId, onClose }: { projectId: string | null; onClose: () => void }) {
   const [api, setApi] = useState(() => localStorage.getItem(STORAGE_KEY) ?? apiBaseUrl);
+  const [check, setCheck] = useState<Check>(() => (localStorage.getItem(STORAGE_KEY) ? "manual" : "checking"));
   const [qr, setQr] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const link = useMemo(() => (projectId ? joinLink(api, projectId) : null), [api, projectId]);
-  const local = isLocal(api);
+  const link = useMemo(() => (projectId ? joinUrl(api, projectId) : null), [api, projectId]);
+
+  const detect = useCallback(async () => {
+    localStorage.removeItem(STORAGE_KEY);
+    // Opened over the network already (not localhost): devices can use the same address.
+    if (!isLocal(apiBaseUrl)) {
+      setApi(apiBaseUrl);
+      setCheck("ok");
+      return;
+    }
+    setCheck("checking");
+    try {
+      const response = await fetch(`${apiBaseUrl}/network`);
+      const net = (await response.json()) as Network;
+      if (net.suggested) {
+        setApi(net.suggested);
+        setCheck("ok");
+      } else if (net.addresses.length) {
+        setApi(net.addresses[0].url);
+        setCheck("listens-locally");
+      } else {
+        setCheck("no-network");
+      }
+    } catch {
+      setCheck("no-network");
+    }
+  }, []);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, api);
-  }, [api]);
+    if (check === "checking") void detect();
+    // Only on open; later checks come from the Check again button.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!link) return setQr(null);
@@ -51,6 +87,20 @@ export default function DeviceDialog({ projectId, onClose }: { projectId: string
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+
+  const local = isLocal(api);
+  const warn = local || check === "listens-locally" || check === "no-network";
+  const note = local
+    ? "A phone or headset can't reach localhost. Enter this computer's Wi-Fi address."
+    : check === "checking"
+    ? "Finding this computer's Wi-Fi address…"
+    : check === "ok"
+    ? "Found this computer on the Wi-Fi. Devices that scan the code join this project and stay in sync."
+    : check === "listens-locally"
+    ? null
+    : check === "no-network"
+    ? "This computer isn't on a network the service can see. Connect to the same Wi-Fi as the device."
+    : "Using the address you entered.";
 
   const printSheet = () => {
     document.body.classList.add("print-device-sheet");
@@ -96,20 +146,29 @@ export default function DeviceDialog({ projectId, onClose }: { projectId: string
                   className="input"
                   value={api}
                   spellCheck={false}
-                  onChange={(e) => setApi(e.target.value.trim())}
+                  onChange={(e) => {
+                    const value = e.target.value.trim();
+                    setApi(value);
+                    setCheck("manual");
+                    localStorage.setItem(STORAGE_KEY, value);
+                  }}
                   aria-describedby="device-api-help"
                 />
               </label>
-              <p id="device-api-help" className={`device-note ${local ? "warn" : ""}`}>
-                {local ? (
+              <div id="device-api-help" className={`device-note ${warn ? "warn" : ""}`}>
+                {note ?? (
                   <>
-                    A headset or phone can't reach localhost. Enter this computer's Wi-Fi address (for example
-                    http://192.168.1.20:8000) and start the service with <code className="nowrap">--host 0.0.0.0</code>.
+                    The service only answers this computer, so devices can't reach it. Restart it listening on the
+                    network:
+                    <code className="device-cmd">uvicorn app.main:app --host 0.0.0.0 --port 8000</code>
                   </>
-                ) : (
-                  "Devices on the same network use this address. Changes sync both ways, live."
                 )}
-              </p>
+                {check !== "ok" && check !== "checking" && (
+                  <button className="btn ghost device-recheck" onClick={() => void detect()}>
+                    <RefreshCw size={13} /> Check again
+                  </button>
+                )}
+              </div>
               <div className="device-link">
                 <code>{link}</code>
                 <button
@@ -122,12 +181,12 @@ export default function DeviceDialog({ projectId, onClose }: { projectId: string
                     });
                   }}
                 >
-                  <Copy size={14} /> {copied ? "Copied" : "Copy link"}
+                  <Copy size={14} /> {copied ? "Copied" : "Copy"}
                 </button>
               </div>
               <ol className="device-steps">
                 <li><b>Phone</b> Scan the code, then point the camera at the printed marker, or tap a table to stand the model there. Pinch to resize.</li>
-                <li><b>HoloLens 2</b> Open PipeLab XR and look at the code: it joins and anchors the model where the code lies.</li>
+                <li><b>HoloLens 2</b> Open PipeLab XR and look at the code. It joins and stands the model where the code lies.</li>
                 <li><b>XREAL One Pro</b> Scan the code with the Beam Pro, put the glasses on and look at the marker. Without XREAL Eye the model floats ahead of you.</li>
               </ol>
               <button className="btn primary" onClick={printSheet}>

@@ -1,12 +1,7 @@
 import { useMemo, useState } from "react";
 import { X } from "lucide-react";
 import { useStore } from "../state/stores";
-import {
-  initials,
-  inkOn,
-  usePresence,
-  VISITOR_COLORS,
-} from "../services/presence";
+import { usePresence } from "../services/presence";
 import { hasVariants, variantFor } from "../domain/materials";
 import { networkFluid } from "../domain/catalog";
 import { download, partsCsv, runLength } from "../domain/reports";
@@ -25,177 +20,14 @@ export const specCode = (
 };
 
 /* --------------------------------------------------------------------------
-   Ticker: the live state of the simulation, as a status strip.
+   Devices: phones and headsets joined to this project. The Unity client
+   names its device in presence; browsers don't, and aren't shown.
    -------------------------------------------------------------------------- */
-export function Ticker({ className = "" }: { className?: string }) {
-  const components = useStore((s) => s.components);
-  const connections = useStore((s) => s.connections);
-  const pressure = useStore((s) => s.pressure);
-  const running = useStore((s) => s.running);
-  const hydraulics = useStore((s) => s.hydraulics);
-  const leaks = useStore((s) => s.leaks);
-  const fluid = networkFluid(components);
-  const escaping = leaks.filter((l) => l.kind === "leak" || l.kind === "break");
-  const items = [
-    `${fluid.name} at ${pressure} psi`,
-    `${components.length} parts · ${connections.length} joints`,
-    running
-      ? hydraulics?.solver === "gas"
-        ? "Compressible gas solver"
-        : hydraulics?.solver === "heuristic" ? "Estimate · solver offline" : "EPANET 2.2 · Darcy-Weisbach"
-      : "Simulation stopped",
-    ...(running && hydraulics?.source_flow !== undefined
-      ? [`${hydraulics.source_flow.toFixed(1)} ${fluid.phase === "gas" ? "std " : ""}L/min from the source`]
-      : []),
-    running
-      ? escaping.length ? `${escaping.length} open port${escaping.length === 1 ? "" : "s"} leaking` : "No leaks"
-      : "Press Start to solve",
-  ];
-  const row = items.map((t, i) => (
-    <span key={i}>
-      {t}
-      <i aria-hidden="true">·</i>
-    </span>
-  ));
-  return (
-    <div className={`ticker ${className}`} aria-live="polite">
-      <div className="ticker-track">
-        <div>{row}</div>
-        <div aria-hidden="true">{row}</div>
-      </div>
-    </div>
-  );
-}
-
-/* --------------------------------------------------------------------------
-   Entrance: choose a colour and a name. That pair is this client's origin.
-   -------------------------------------------------------------------------- */
-export function Gate({ onClose }: { onClose?: () => void }) {
-  const visitor = usePresence((s) => s.visitor);
-  const setVisitor = usePresence((s) => s.setVisitor);
-  const [name, setName] = useState(visitor?.name ?? "");
-  const [color, setColor] = useState(visitor?.color ?? VISITOR_COLORS[0].hex);
-  const ready = name.trim().length > 0;
-  return (
-    <div className="gate" role="dialog" aria-modal="true" aria-labelledby="gate-title">
-      <div className="gate-lights" aria-hidden="true">
-        {Array.from({ length: 7 }, (_, i) => <i key={i} />)}
-      </div>
-      <div className="gate-inner">
-        <p className="gate-eyebrow">Web3D digital twin of fluid networks</p>
-        <h1 id="gate-title" className="gate-title">
-          <span>PipeLab</span>
-          <span>Simulation</span>
-        </h1>
-        <p className="gate-lede">
-          Build a network of pipes, fittings, valves and taps, fill it with
-          water, fuel or gas, and solve its pressures and flows, together with
-          everyone working on this project. Pick a colour and a name so others
-          can see which part you are editing.
-        </p>
-        <form
-          className="gate-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!ready) return;
-            setVisitor(name, color);
-            onClose?.();
-          }}
-        >
-          <fieldset>
-            <legend>Select colour</legend>
-            <div className="gate-swatches">
-              {VISITOR_COLORS.map((c) => (
-                <label key={c.hex} title={c.name}>
-                  <input
-                    type="radio"
-                    name="visitor-colour"
-                    value={c.hex}
-                    checked={color === c.hex}
-                    onChange={() => setColor(c.hex)}
-                  />
-                  <i style={{ background: c.hex }} />
-                  <span className="sr-only">{c.name}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-          <label className="gate-name">
-            <span>Your name</span>
-            <input
-              value={name}
-              maxLength={24}
-              autoFocus
-              placeholder="e.g. Aaryamann"
-              onChange={(e) => setName(e.target.value)}
-            />
-          </label>
-          <button
-            type="submit"
-            className="gate-enter"
-            disabled={!ready}
-            style={{ background: color, color: inkOn(color) }}
-          >
-            <span className="gate-badge" aria-hidden="true">
-              {initials(name || "?")}
-            </span>
-            Enter
-          </button>
-          {visitor && onClose && (
-            <button type="button" className="gate-cancel" onClick={onClose}>
-              Keep {visitor.name}
-            </button>
-          )}
-        </form>
-        <p className="gate-foot">
-          Research prototype · Dept. of MCA, RV College of Engineering, Bengaluru
-        </p>
-      </div>
-      <Ticker className="gate-ticker" />
-    </div>
-  );
-}
-
-/* --------------------------------------------------------------------------
-   Presence: who else is working on this project.
-   -------------------------------------------------------------------------- */
-export function PresenceStack({ onEditSelf }: { onEditSelf: () => void }) {
-  const visitor = usePresence((s) => s.visitor);
-  const peers = Object.values(usePresence((s) => s.peers));
-  const components = useStore((s) => s.components);
-  const total = peers.length + (visitor ? 1 : 0);
-  return (
-    <div className="presence" aria-label={`${total} online`}>
-      <div className="presence-faces">
-        {peers.slice(0, 4).map((p) => {
-          const holding = components.find((c) => c.id === p.selected)?.name;
-          return (
-            <span
-              key={p.id}
-              className="face"
-              style={{ background: p.color, color: inkOn(p.color) }}
-              title={[p.name, p.device && `on ${p.device}`, holding && `editing ${holding}`].filter(Boolean).join(" · ")}
-            >
-              {initials(p.name)}
-            </span>
-          );
-        })}
-        {peers.length > 4 && <span className="face more">+{peers.length - 4}</span>}
-        {visitor && (
-          <button
-            className="face self"
-            style={{ background: visitor.color, color: inkOn(visitor.color) }}
-            title={`You are ${visitor.name}. Change name or colour`}
-            onClick={onEditSelf}
-          >
-            {initials(visitor.name)}
-          </button>
-        )}
-      </div>
-      <span className="presence-count">
-        {total} online
-      </span>
-    </div>
+export function useDevices() {
+  const peers = usePresence((s) => s.peers);
+  return useMemo(
+    () => Object.values(peers).filter((p) => p.device).map((p) => p.device as string),
+    [peers],
   );
 }
 

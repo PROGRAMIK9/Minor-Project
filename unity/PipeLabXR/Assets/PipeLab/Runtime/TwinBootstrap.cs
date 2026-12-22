@@ -64,6 +64,13 @@ namespace PipeLab.Runtime
         /// <summary>Join (or switch to) the project a link names.</summary>
         public async void Join(JoinLink link)
         {
+            if (link.PointsAtLocalhost && !Application.isEditor)
+            {
+                // The web was opened on localhost, so the code names an address only that computer can use.
+                Status = $"This link points at {link.Api}, which only the computer running PipeLab can reach. "
+                         + "In the web editor, open On device: it shows the computer's Wi-Fi address.";
+                return;
+            }
             if (Client != null && _current != null && _current.Api == link.Api && _current.Project == link.Project) return;
             Client?.Dispose();
             _current = link;

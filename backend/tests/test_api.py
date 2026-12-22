@@ -102,3 +102,24 @@ def test_catalog_is_served_as_the_shared_file():
     served = client.get('/catalog').json()
     assert served == shared
     assert {f['name'] for f in served['fluids']['list']} >= {'Fresh water', 'Diesel', 'Natural gas'}
+
+
+def test_join_page_hands_the_project_to_the_app():
+    project = new_project()
+    page = client.get(f'/join?project={project}')
+    assert page.status_code == 200 and page.headers['content-type'].startswith('text/html')
+    # The app link names the service as the device reached it, so it works on any network.
+    assert f'pipelab://join?api=http%3A%2F%2Ftestserver&amp;project={project}' in page.text
+    assert 'scheme=pipelab;package=org.pipelab.xr' in page.text
+    assert client.get('/join?project=nope').status_code == 404
+
+
+def test_network_lists_addresses_devices_can_use():
+    from app import network
+    info = client.get('/network').json()
+    assert set(info) == {'public_url', 'addresses', 'suggested'}
+    for a in info['addresses']:
+        assert a['url'].startswith('http://') and not a['url'].startswith('http://127.')
+        assert isinstance(a['reachable'], bool)
+    assert all(network._usable(ip) for ip in network.lan_addresses())
+    assert not network._usable('127.0.0.1') and not network._usable('169.254.1.2')

@@ -13,7 +13,7 @@ Every change goes through the PipeLab service, so the web editor and every devic
 - Edits appear everywhere in the order the service recorded them.
 - A device that missed events (Wi-Fi roaming, sleep) replays them when it reconnects.
 - A move based on an old copy is refused. The device keeps the other person's version and names them ("Ball Valve was changed by Ravi; theirs is kept").
-- The web's presence list shows each device ("Ana · on HoloLens 2").
+- The web's sync chip names each connected device ("Synced · HoloLens 2"), and the log notes when one connects.
 
 The simulation runs in the service: EPANET for water and petroleum liquids, the compressible solver for fuel gas. Devices show the same results as the web: cividis colouring by pressure, velocity, flow or head loss; the fluid's colour moving through the pipes; jets, pools and gas haze at leaks; and a red ring around anything flammable.
 
@@ -48,7 +48,11 @@ cd backend
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-Then allow port 8000 through the computer's firewall. In the web editor, open **On device** and enter the computer's Wi-Fi address (for example `http://192.168.1.20:8000`). The QR code and link update as you type.
+Then allow port 8000 through the computer's firewall. In the web editor, open **On device**. The service finds the computer's Wi-Fi address itself and checks that it answers there. If it only answers this computer, the dialog says so and shows the command above. You can also type an address, for example a tunnel.
+
+The QR code holds an ordinary web link, `http://192.168.1.20:8000/join?project=<id>`. Phone cameras open web links reliably but often ignore custom schemes. The service's page at that link opens the app through `pipelab://join?…`, using an Android intent on Android. HoloLens 2 decodes the same link straight from the code. The app accepts either form, or a link pasted into its Join field. It refuses a `localhost` link with a message, since only the computer running PipeLab can use it.
+
+Under Docker, set `PIPELAB_PUBLIC_URL=http://<Wi-Fi address>:8000`: a container can't see the host's address.
 
 ## 2. Open the project
 
@@ -144,7 +148,7 @@ It joins as a Unity client and checks these steps:
 3. A stale write is refused, and the device keeps the other person's version.
 4. It puts the valve back as it was.
 
-With `--hold`, it stays joined so you can watch it in the web presence list and log.
+With `--hold`, it stays joined, so you can watch the web's sync chip name it and the log show "Console connected".
 
 ## What is checked, and what isn't
 

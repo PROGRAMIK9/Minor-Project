@@ -966,6 +966,19 @@ function SceneContents() {
     window.addEventListener("pipelab:frame-scene", frame);
     return () => window.removeEventListener("pipelab:frame-scene", frame);
   }, [camera, components, controls]);
+  // Open on the model, not on an empty floor: frame once the saved project has
+  // loaded (the local starter parts it replaces sit elsewhere). Offline, frame
+  // the local parts after a moment instead.
+  const framedOnce = useRef(false);
+  const loadedProject = useStore((s) => s.projectId);
+  useEffect(() => {
+    if (framedOnce.current || !components.length || !controls) return;
+    const timer = setTimeout(() => {
+      framedOnce.current = true;
+      window.dispatchEvent(new CustomEvent("pipelab:frame-scene"));
+    }, loadedProject ? 250 : 2000);
+    return () => clearTimeout(timer);
+  }, [components, controls, loadedProject]);
   return (
     <ViewContext.Provider value={viewRange}>
       <StudioLighting low={lowQuality} />

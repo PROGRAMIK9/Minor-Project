@@ -683,6 +683,63 @@
         "summary": "Health"
       }
     },
+    "/join": {
+      "get": {
+        "description": "What the \"On device\" QR code opens. A phone camera always opens an http link\n(it may ignore pipelab://), so this page hands over to the app. HoloLens reads\nthe same URL straight from the code.",
+        "operationId": "join_page_join_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Join Page"
+      }
+    },
+    "/network": {
+      "get": {
+        "description": "The addresses phones and headsets can use to reach this service, each checked.",
+        "operationId": "get_network_network_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Network"
+      }
+    },
     "/projects": {
       "get": {
         "operationId": "list_projects_projects_get",

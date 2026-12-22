@@ -27,6 +27,9 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://pipelab:pipelab@postgres:5432/pipelab
       REDIS_URL: redis://redis:6379/0
+      # Inside a container the service can't see the host's Wi-Fi address; set it
+      # so the "On device" QR code works, e.g. PIPELAB_PUBLIC_URL=http://192.168.1.20:8000
+      PIPELAB_PUBLIC_URL: ${PIPELAB_PUBLIC_URL:-}
     ports: ["8000:8000"]
     depends_on:
       postgres: { condition: service_healthy }

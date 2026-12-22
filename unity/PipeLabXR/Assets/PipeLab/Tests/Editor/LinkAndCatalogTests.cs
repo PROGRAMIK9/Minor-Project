@@ -25,6 +25,26 @@ namespace PipeLab.Tests
             Assert.AreEqual("p9", link.Project);
         }
 
+        [Test]
+        public void ReadsTheServiceJoinPageTheQrCodeHolds()
+        {
+            Assert.IsTrue(JoinLink.TryParse("http://172.17.6.250:8000/join?project=p1", out var link));
+            Assert.AreEqual("http://172.17.6.250:8000", link.Api);
+            Assert.AreEqual("p1", link.Project);
+            Assert.IsFalse(link.PointsAtLocalhost);
+            Assert.IsTrue(JoinLink.TryParse("https://lab.example/api/join/?project=p2", out var behindProxy));
+            Assert.AreEqual("https://lab.example/api", behindProxy.Api);
+        }
+
+        [TestCase("http://localhost:8000/join?project=p1")]
+        [TestCase("pipelab://join?api=http%3A%2F%2F127.0.0.1%3A8000&project=p1")]
+        [TestCase("pipelab://join?api=http%3A%2F%2F0.0.0.0%3A8000&project=p1")]
+        public void KnowsALocalhostLinkCantWorkOnADevice(string text)
+        {
+            Assert.IsTrue(JoinLink.TryParse(text, out var link));
+            Assert.IsTrue(link.PointsAtLocalhost);
+        }
+
         [TestCase("")]
         [TestCase("hello")]
         [TestCase("pipelab://join?project=p1")]

@@ -82,11 +82,11 @@ The asset metadata API stores a model reference separately from component simula
 
 ## Phones, HoloLens 2 and XREAL
 
-`unity/PipeLabXR` is the Unity 2022.3 client. It joins the same project through the same API and event stream as the browser (origin kind `unity`). It mirrors every change in order, makes revision-checked edits, and shows each device in the web's presence list.
+`unity/PipeLabXR` is the Unity 2022.3 client. It joins the same project through the same API and event stream as the browser (origin kind `unity`). It mirrors every change in order and makes revision-checked edits. While a device is connected, the web's sync chip names it (for example "Synced · HoloLens 2").
 
-In the web editor, **On device** gives the join QR code and a printable sheet:
+In the web editor, **On device** gives the join QR code and a printable sheet. The code holds an ordinary link to the service, `http://<this computer's Wi-Fi address>:8000/join?project=<id>`, which the service works out itself (`GET /network`). The page at that link opens the app.
 
 - phones and XREAL anchor the model on the printed marker;
 - HoloLens 2 joins and anchors on the QR code itself.
 
-Setup per device is in [unity/PipeLabXR/README.md](unity/PipeLabXR/README.md). Start the service with `--host 0.0.0.0` so devices on the Wi-Fi can reach it.
+Setup per device is in [unity/PipeLabXR/README.md](unity/PipeLabXR/README.md). Start the service with `--host 0.0.0.0` so devices on the Wi-Fi can reach it; the dialog warns when they can't. Under Docker the service can't see the host's address, so set it: `PIPELAB_PUBLIC_URL=http://192.168.1.20:8000 docker compose up`.

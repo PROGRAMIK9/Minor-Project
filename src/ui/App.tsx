@@ -6,12 +6,11 @@ import {
   AlertTriangle,
   BarChart3,
   BookOpen,
-  Box,
-  ChevronDown,
   CircleHelp,
   Expand,
   Gauge,
   Glasses,
+  ShieldCheck,
   Grid2X2,
   Layers3,
   Link2,
@@ -38,6 +37,7 @@ import {
 } from "lucide-react";
 import NetworkScene from "../scene/NetworkScene";
 import DeviceDialog from "./DeviceDialog";
+import PartIcon from "./PartIcon";
 import { catalog, FLUID_GROUPS, fluidFor, fluids, networkFluid } from "../domain/catalog";
 import {
   hasVariants,
@@ -53,27 +53,11 @@ import { listStoredAssets } from "../services/assetStorage";
 import { startPresenceLoop, usePresence } from "../services/presence";
 import {
   BuildStatus,
-  Gate,
-  PresenceStack,
   ConflictTag,
   PartsList,
   specCode,
-  Ticker,
+  useDevices,
 } from "./Panels";
-
-const icons: Record<ComponentType, string> = {
-  pipe: "━",
-  "curved-pipe": "╰",
-  valve: "◉",
-  tap: "⌁",
-  tank: "▤",
-  tee: "┳",
-  "check-valve": "▷",
-  "flow-meter": "◎",
-  "pressure-gauge": "◔",
-  cap: "▮",
-  custom: "◇",
-};
 
 type Workflow = "build" | "simulate" | "diagnose" | "repair";
 type InspectorTab = "configure" | "status" | "transform";
@@ -162,8 +146,7 @@ export default function App() {
   const [customPressure, setCustomPressure] = useState(100);
   const [customAgeDays, setCustomAgeDays] = useState(0);
   const [customFile, setCustomFile] = useState<File | null>(null);
-  const visitor = usePresence((s) => s.visitor);
-  const [gateOpen, setGateOpen] = useState(false);
+  const devices = useDevices();
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [directoryOpen, setDirectoryOpen] = useState(false);
   const [deviceOpen, setDeviceOpen] = useState(false);
@@ -290,7 +273,7 @@ export default function App() {
     setTab("repair");
   };
   const status = apiStatus === "connected"
-    ? { label: "Synced", tone: "ok" }
+    ? { label: devices.length ? `Synced · ${devices.join(", ")}` : "Synced", tone: "ok" }
     : apiStatus === "connecting"
     ? { label: "Connecting…", tone: "pending" }
     : { label: "Offline · local only", tone: "error" };
@@ -301,17 +284,13 @@ export default function App() {
 
   return (
     <main className="app-shell">
-      <Ticker />
       <header className="topbar">
         <div className="brand">
           <strong>PipeLab</strong>
           <small>Simulation</small>
         </div>
-        <button className="project-name" title="Project">
-          Untitled system <ChevronDown size={14} />
-        </button>
+        <span className="project-name">Untitled system</span>
         <div className="top-actions">
-          <PresenceStack onEditSelf={() => setGateOpen(true)} />
           <button
             className="btn ghost device-btn"
             onClick={() => setDeviceOpen(true)}
@@ -622,7 +601,7 @@ export default function App() {
                   flash(n ? `Capped ${n} open port${n === 1 ? "" : "s"}` : "No open ports to cap");
                 }}
               >
-                ▮ Cap open ports
+                <ShieldCheck size={14} /> Cap ports
               </button>
             </ToolGroup>
           </div>
@@ -681,7 +660,7 @@ export default function App() {
               <>
                 <div className="inspector-head">
                   <div className={`object-preview ${selected.type}`}>
-                    {icons[selected.type]}
+                    <PartIcon type={selected.type} size={30} />
                   </div>
                   <div className="inspector-title">
                     <h2>{selected.name}</h2>
@@ -1042,6 +1021,9 @@ export default function App() {
                 customAssets.length}
             </small>
           </strong>
+          <span className="dock-hint">
+            Pick a part, point at an open pipe end and click. It snaps on.
+          </span>
           <input
             className="input dock-search"
             aria-label="Search parts"
@@ -1071,13 +1053,10 @@ export default function App() {
               title={`${c.name} — ${String(c.properties.description ?? "")}`}
             >
               <b>{i + 1}</b>
-              <span className={`slot-model ${c.type}`}>{icons[c.type]}</span>
+              <span className="slot-model"><PartIcon type={c.type} /></span>
               <span className="part-chip">
                 <small>{c.name}</small>
-                <em>
-                  {String(c.properties.maxPressure ?? "")}
-                  <i>psi</i>
-                </em>
+                <em>{String(c.properties.maxPressure ?? "")} psi</em>
               </span>
             </button>
           ))}
@@ -1095,21 +1074,13 @@ export default function App() {
               title={`${asset.name} — ${asset.description}`}
             >
               <b>{groups.length + i + 1}</b>
-              <span className="slot-model">
-                <Box size={19} />
-              </span>
+              <span className="slot-model"><PartIcon type="custom" /></span>
               <span className="part-chip">
                 <small>{asset.name}</small>
-                <em>
-                  {asset.maxPressure}
-                  <i>psi</i>
-                </em>
+                <em>{asset.maxPressure} psi</em>
               </span>
             </button>
           ))}
-          <span className="dock-hint">
-            Pick a part, point at an open pipe end and click. It snaps on.
-          </span>
         </div>
       </section>
 
@@ -1322,9 +1293,6 @@ export default function App() {
       {receiptOpen && <PartsList onClose={() => setReceiptOpen(false)} />}
       {directoryOpen && <BuildStatus onClose={() => setDirectoryOpen(false)} />}
       {deviceOpen && <DeviceDialog projectId={projectId} onClose={() => setDeviceOpen(false)} />}
-      {(!visitor || gateOpen) && (
-        <Gate onClose={visitor ? () => setGateOpen(false) : undefined} />
-      )}
     </main>
   );
 }

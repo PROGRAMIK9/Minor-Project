@@ -6,7 +6,10 @@ from urllib.parse import unquote
 from starlette.concurrency import run_in_threadpool
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, PlainTextResponse
+from html import escape
+from urllib.parse import quote
+
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from sqlalchemy.orm import Session
 
 from . import models
@@ -135,6 +138,56 @@ def with_etag(response: Response, component: dict) -> dict:
 @app.get('/health')
 def health():
     return {'status': 'ok', 'api_version': 2}
+
+
+@app.get('/network')
+def get_network(request: Request):
+    """The addresses phones and headsets can use to reach this service, each checked."""
+    from . import network
+    server = request.scope.get('server') or (None, 8000)
+    return network.describe(int(server[1] or 8000))
+
+
+@app.get('/join', response_class=HTMLResponse)
+def join_page(project: str, request: Request, db: Session = Depends(db_session)):
+    """
+    What the "On device" QR code opens. A phone camera always opens an http link
+    (it may ignore pipelab://), so this page hands over to the app. HoloLens reads
+    the same URL straight from the code.
+    """
+    p = db.get(models.Project, project)
+    if p is None:
+        raise HTTPException(status_code=404, detail='Project not found')
+    api = str(request.base_url).rstrip('/')
+    query = f'api={quote(api, safe="")}&project={quote(project, safe="")}'
+    app_link = f'pipelab://join?{query}'
+    android = f'intent://join?{query}#Intent;scheme=pipelab;package=org.pipelab.xr;end'
+    name = escape(p.name or 'Untitled system')
+    return HTMLResponse(f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Open {name} in PipeLab XR</title>
+<style>
+  body {{ margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #e8ebed; color: #0e1012; }}
+  main {{ max-width: 420px; margin: 0 auto; padding: 32px 20px; }}
+  small {{ font: 11px ui-monospace, monospace; letter-spacing: .08em; text-transform: uppercase; color: #7c838a; }}
+  h1 {{ margin: 4px 0 8px; font-size: 26px; line-height: 1.1; }}
+  a.open {{ display: block; margin: 24px 0 12px; padding: 14px; border-radius: 6px; background: #1d3bff; color: #fff;
+           text-align: center; font-weight: 700; text-decoration: none; }}
+  code {{ display: block; padding: 8px; border: 1px dashed #b7bec4; border-radius: 4px; font-size: 12px; word-break: break-all; }}
+  p {{ color: #3b4046; }}
+</style></head>
+<body><main>
+  <small>PipeLab XR</small>
+  <h1>{name}</h1>
+  <p>Open this project in the PipeLab XR app. It stays in sync with the web editor.</p>
+  <a class="open" id="open" href="{escape(app_link)}">Open in PipeLab XR</a>
+  <p>If nothing happens, install PipeLab XR first, or paste this link into the app's Join field:</p>
+  <code>{escape(app_link)}</code>
+</main>
+<script>
+  if (/Android/i.test(navigator.userAgent)) document.getElementById('open').href = {android!r};
+</script>
+</body></html>""")
 
 
 @app.get('/catalog')
