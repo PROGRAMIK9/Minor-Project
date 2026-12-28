@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { MeshBasicNodeMaterial } from "three/webgpu";
 import {
-  abs, cameraPosition, cos, float, fract, fwidth, hash, instanceIndex, length, max, min, mix, mx_noise_float,
+  abs, cameraPosition, cos, float, fract, fwidth, hash, instanceIndex, length, max, min, mix,
   normalLocal, normalView, output, perspectiveDepthToViewZ, positionLocal, positionView, positionViewDirection,
   positionWorld, pow, saturate, screenUV, sin, smoothstep, time, uniform, uv, vec2, vec3, vec4,
 } from "three/tsl";
@@ -10,6 +10,7 @@ import { materialPreset } from "../domain/materials";
 import { finishMaterial } from "./finishes";
 import type { Finish } from "./finishes";
 import { ambientMotion, occlusionMap, occlusionOn, reflectionDepth, reflectionMap, reflectionOn } from "./screen";
+import { noise } from "./noise";
 import { exact, ink, stageColor, undoAces, viewRay } from "./tone";
 import type { N } from "./tone";
 
@@ -74,11 +75,8 @@ function glowing(material: MeshBasicNodeMaterial, color: N, share: number) {
 }
 
 export const ghostMaterial = () =>
-  cached("ghost", () =>
-    new THREE.MeshStandardMaterial({
-      color: "#8ccbff", emissive: "#3f8fd0", emissiveIntensity: .35,
-      metalness: 0, roughness: .5, transparent: true, opacity: .5, depthWrite: false,
-    }));
+  // The same shader as glass, which is already compiled, so the ghost appears at once.
+  cached(`ghost:${high}`, () => finishMaterial({ color: "#8ccbff", metalness: 0, roughness: .5, opacity: .5 }, high, "#8ccbff"));
 
 /** Inverted hull: the back faces of a slightly inflated copy read as an outline. */
 export const outlineMaterial = (kind: "selected" | "hover") =>
@@ -126,16 +124,18 @@ const mirrored = (): N => {
   const away = positionWorld.sub(cameraPosition).length();
   // Looks around for the nearest thing, so a blurred edge keeps spreading outside its outline.
   const spread = .006;
-  const near: N = [[0, 0], [spread, 0], [-spread, 0], [0, spread], [0, -spread]]
+  const near: N = [[0, 0], [spread, -spread], [-spread, spread]]
     .map(([x, y]) => reflectionDepth.sample(at.add(vec2(x, y))).r)
     .reduce((a: N, b: N) => min(a, b));
   const height = max((perspectiveDepthToViewZ(near, float(.1), float(250)) as N).negate().sub(floorZ).div(floorZ).mul(away), 0);
   const soft = reflectionMap.sample(at).level(height.mul(1.5).add(.6).min(4.2));
   // Water-clear at a glancing angle, nearly gone from above (Schlick).
   const grazing = pow(saturate(viewRay.y.negate()).oneMinus(), 4).mul(.7).add(.17);
-  const share = grazing.mul(smoothstep(0, 3, height).oneMinus()).mul(reflectionOn);
+  const share = grazing.mul(smoothstep(.1, 1.9, height).oneMinus()).mul(reflectionOn)
+    // Nothing was drawn below the lower edge of the screen to blur into it.
+    .mul(smoothstep(0, .05, screenUV.y.oneMinus()));
   // The picture is empty (alpha 0) between the parts; there the table keeps its own colour.
-  return vec4(soft.rgb.min(1.2), soft.a).mul(share);
+  return vec4(soft.rgb.min(soft.a.mul(.42)), soft.a).mul(share);
 };
 
 /** The drawing table: one-unit grid with stronger lines every five, dissolving into the haze. */
@@ -159,15 +159,16 @@ export const floorMaterial = () =>
     const lamp = smoothstep(2, 24, length(at)).oneMinus();
     let table = mix(ink("#1a4369"), ink("#25609a"), lamp.mul(.75));
     if (high) {
-      const billow = mx_noise_float(vec3(at.x.mul(.11), at.y.mul(.11), time.mul(.03).mul(ambientMotion)));
+      const billow = noise(vec3(at.x.mul(.11), at.y.mul(.11), time.mul(.03).mul(ambientMotion)));
       const mist = smoothstep(6, 30, far).mul(billow.mul(.5).add(.5));
       table = mix(table, ink("#3f7fb4"), mist.mul(.28));
     }
     const drawn = mix(mix(table, pen, line), stageColor(viewRay), fade);
-    const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
+    // Drawn after the solid parts, so what they hide costs nothing.
+    const material = new MeshBasicNodeMaterial({ depthWrite: false });
     let light: N = undoAces(drawn);
     if (high) {
-      const crease = mix(float(1), occlusionMap.sample(screenUV).r, occlusionOn);
+      const crease = mix(float(1), occlusionMap.sample(screenUV).r, occlusionOn.mul(smoothstep(8, 22, far).oneMinus()));
       const mirror = mirrored().mul(fade.oneMinus()).toVar();
       light = light.mul(crease.mul(.8).add(.2)).mul(mirror.a.oneMinus()).add(mirror.rgb);
     }
@@ -203,7 +204,7 @@ export function flowMaterial(tubeLength: number, direction: 1 | -1, solid: boole
     const band = smoothstep(.0, .12, phase).mul(smoothstep(.42, .54, phase).oneMinus());
     const ends = smoothstep(0, .04, uv().x).mul(smoothstep(.96, 1, uv().x).oneMinus());
     const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
-    material.opacityNode = mix(float(solid ? .55 : 0), float(.85), band).mul(ends);
+    material.opacityNode = mix(float(solid ? .55 : 0), float(.97), band).mul(ends);
     return glowing(material, mix(vec3(.02, .28, .72), vec3(.05, .48, .90), band), .15);
   });
 }
@@ -244,12 +245,12 @@ export const streamMaterial = () =>
     const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
     const facing = saturate(abs(normalView.dot(positionViewDirection)));
     const edge = pow(facing.oneMinus(), 1.5);
-    const strands = mx_noise_float(vec3(uv().x.mul(9), positionWorld.y.mul(1.5).add(time.mul(4.5)), 0)).mul(.5).add(.5);
+    const strands = noise(vec3(uv().x.mul(9), positionWorld.y.mul(1.5).add(time.mul(4.5)), 0)).mul(.5).add(.5);
     const glint = smoothstep(.62, .85, strands);
     material.opacityNode = max(edge.mul(.75), glint.mul(.6)).add(.28).min(.95);
     if (high) {
       // The column narrows and wobbles a little as it falls.
-      const sway = mx_noise_float(vec3(positionWorld.y.mul(2.2).add(time.mul(5)), float(3), float(0)));
+      const sway = noise(vec3(positionWorld.y.mul(2.2).add(time.mul(5)), float(3), float(0)));
       material.positionNode = vec3(
         positionLocal.x.mul(sway.mul(.18).add(1)), positionLocal.y, positionLocal.z.mul(sway.mul(-.18).add(1)),
       );

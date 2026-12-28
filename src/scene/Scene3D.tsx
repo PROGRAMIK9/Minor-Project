@@ -7,12 +7,12 @@ import { detectLowEndDevice } from "./quality";
 import { createRenderer } from "./renderer";
 import { setDetail } from "./materials";
 import { requestedRenderer } from "./requested";
+import { ALL_EFFECTS } from "./screen";
 import { SceneContents } from "./SceneContents";
 import { Ground, StudioLight } from "./Stage";
 
 /** Full-screen passes are extra code, so they arrive after the first picture; without them the scene is still whole. */
 const Effects = lazy(() => import("./Effects").catch(() => ({ default: () => null })));
-const ALL_EFFECTS = 3;
 
 /**
  * Frame-rate readout, plus automatic quality: every two slow seconds take one step down.

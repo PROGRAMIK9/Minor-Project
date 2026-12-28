@@ -84,7 +84,7 @@ function Model(
                 geometry={p.geometry}
                 material={material}
                 castShadow={!ghost && !material.transparent}
-                receiveShadow={!ghost}
+                receiveShadow
                 layers={ghost ? undefined : solidLayers}
                 raycast={ghost ? noRaycast : undefined}
               />

@@ -28,6 +28,9 @@ export const ambientMotion: N = uniform(
   window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 1,
 );
 
+/** Number of steps the extra passes can be reduced by, see Effects.tsx. */
+export const ALL_EFFECTS = 3;
+
 /** Solid parts are also on this layer: the only things the floor mirrors. */
 export const SOLID = 1;
 /** The floor, which joins the solids in the ambient occlusion pass. */

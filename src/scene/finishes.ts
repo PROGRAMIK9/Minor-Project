@@ -1,10 +1,11 @@
 import * as THREE from "three";
 import { MeshStandardNodeMaterial } from "three/webgpu";
 import {
-  cross, dFdx, dFdy, dot, float, fwidth, length, max, mix, mx_noise_float, normalView, normalViewGeometry,
+  cross, dFdx, dFdy, dot, float, fwidth, length, materialColor, materialRoughness, max, mix, normalView, normalViewGeometry,
   normalize, output, positionGeometry, positionView, positionViewDirection, pow, saturate, screenUV,
   sign, smoothstep, uniform, vec3, vec4, cameraViewMatrix,
 } from "three/tsl";
+import { noise } from "./noise";
 import { occlusionMap, occlusionOn } from "./screen";
 import type { N } from "./tone";
 
@@ -27,72 +28,65 @@ const bump = (height: N): N => {
 /** Noise that dissolves before its grain gets smaller than a pixel, so it never shimmers. */
 const grain = (scale: N): N => {
   const p = (positionGeometry as N).mul(scale);
-  return mx_noise_float(p).mul(smoothstep(.25, .8, length(fwidth(p))).oneMinus());
+  return noise(p).mul(smoothstep(.25, .8, length(fwidth(p))).oneMinus());
 };
 
-type Detail = { tint?: N; rough?: N; height?: N };
+/**
+ * Two layers of noise per surface: a broad one and a fine one, each with its scale (bumps per unit
+ * along x, y, z) and how far it moves colour, roughness and height. Numbers only, because every
+ * finish shares one shader: a lit shader takes the driver about 0.2 s to compile.
+ */
+type Layer = { scale: [number, number, number]; tint?: number; rough?: number; height?: number };
+const SURFACES: Record<Surface, { broad: Layer; fine?: Layer; stain?: string }> = {
+  // Long scratches around the vessel: slow across, fast up and down.
+  brushed: {
+    broad: { scale: [3, 95, 3], tint: .07, rough: .13, height: .0011 },
+    fine: { scale: [3.1, 3.1, 3.1], tint: .05, rough: .07 },
+  },
+  cast: {
+    broad: { scale: [5.5, 5.5, 5.5], rough: .13 },
+    fine: { scale: [46, 46, 46], tint: .05, rough: .07, height: .0016 },
+    stain: "#e8dccb", // tarnish
+  },
+  iron: {
+    broad: { scale: [26, 26, 26], tint: .22, rough: .12, height: .0045 },
+    fine: { scale: [70, 70, 70], tint: .12, height: .0016 },
+  },
+  // Plastic is almost even: slow gloss changes from the mould, and a faint orange peel.
+  moulded: {
+    broad: { scale: [2.6, 7, 7], tint: .022, rough: .10 },
+    fine: { scale: [34, 34, 34], rough: .03, height: .00055 },
+  },
+  polished: { broad: { scale: [4.5, 4.5, 4.5], rough: .06 } },
+  painted: { broad: { scale: [3, 3, 3], rough: .05 }, fine: { scale: [40, 40, 40], rough: .06, height: .0007 } },
+  rubber: { broad: { scale: [30, 30, 30], tint: .15, rough: .08 } },
+  plain: { broad: { scale: [1, 1, 1] } },
+};
 
-/** `fine` adds the relief; without it one soft noise varies colour and gloss. */
-function detail(surface: Surface, fine: boolean): Detail {
-  switch (surface) {
-    case "brushed": {
-      // Long scratches around the vessel: slow across, fast up and down.
-      const lines = grain(vec3(3, 95, 3));
-      const blotch = fine ? grain(vec3(3.1)) : float(0);
-      return {
-        tint: lines.mul(.07).add(blotch.mul(.05)).add(1),
-        rough: lines.mul(.13).add(blotch.mul(.07)),
-        height: fine ? lines.mul(.0011) : undefined,
-      };
-    }
-    case "cast": {
-      const tarnish = grain(vec3(5.5));
-      const pits = fine ? grain(vec3(46)) : float(0);
-      return {
-        tint: mix(vec3(1), vec3(.80, .72, .60), saturate(tarnish.mul(.9).add(.18))).mul(pits.mul(.05).add(1)),
-        rough: tarnish.mul(.13).add(pits.mul(.07)),
-        height: fine ? pits.mul(.0016) : undefined,
-      };
-    }
-    case "iron": {
-      const coarse = grain(vec3(fine ? 26 : 16));
-      const small = fine ? grain(vec3(70)) : float(0);
-      return {
-        tint: coarse.mul(.22).add(small.mul(.12)).add(1),
-        rough: coarse.mul(.12),
-        height: fine ? coarse.mul(.0045).add(small.mul(.0016)) : undefined,
-      };
-    }
-    case "moulded": {
-      // Plastic is almost even: slow gloss changes from the mould, and a faint orange peel.
-      const flow = grain(vec3(2.6, 7, 7));
-      const peel = fine ? grain(vec3(34)) : float(0);
-      return { tint: flow.mul(.022).add(1), rough: flow.mul(.10).add(peel.mul(.03)), height: fine ? peel.mul(.00055) : undefined };
-    }
-    case "polished": {
-      const smudge = grain(vec3(4.5));
-      return { rough: saturate(smudge).mul(.12) };
-    }
-    case "painted": {
-      const peel = fine ? grain(vec3(40)) : float(0);
-      return { rough: peel.mul(.06), height: fine ? peel.mul(.0007) : undefined };
-    }
-    case "rubber": {
-      const dust = grain(vec3(30));
-      return { tint: dust.mul(.15).add(1), rough: dust.mul(.08) };
-    }
-    default:
-      return {};
-  }
+/** `high` adds the fine layer and the relief; without it one soft noise varies colour and gloss. */
+function detail(surface: Surface, high: boolean) {
+  const { broad, fine, stain = "#ffffff" } = SURFACES[surface];
+  const layer = ({ scale, tint = 0, rough = 0, height = 0 }: Layer) => {
+    const n = grain(uniform(new THREE.Vector3(...scale)));
+    const amount = uniform(new THREE.Vector3(tint, rough, height)) as N;
+    return { n, move: amount.mul(n) };
+  };
+  const a = layer(broad);
+  const move = high ? a.move.add(layer(fine ?? { scale: [1, 1, 1] }).move).toVar() : a.move;
+  return {
+    tint: mix(vec3(1), uniform(new THREE.Color(stain)) as N, saturate(a.n.mul(.9).add(.18))).mul(move.x.add(1)),
+    rough: move.y,
+    height: high ? move.z : undefined,
+  };
 }
 
 const key: N = uniform(KEY);
 /** Blue bounce from the stage along the silhouette, mostly from above and behind. */
-const rim = (metal: number): N => {
+const rim = (strength: N): N => {
   const facing = saturate(dot(normalView, positionViewDirection));
   const up = (cameraViewMatrix as N).transformDirection(vec3(0, 1, 0));
   const above = saturate(dot(normalView, up).mul(.5).add(.6));
-  return vec3(.22, .50, .95).mul(pow(facing.oneMinus(), 3.5)).mul(above).mul(metal > .5 ? .34 : .26);
+  return vec3(.22, .50, .95).mul(pow(facing.oneMinus(), 3.5)).mul(above).mul(strength);
 };
 
 /**
@@ -114,20 +108,24 @@ export function finishMaterial(
   fault?: string,
 ) {
   const material = new MeshStandardNodeMaterial({
+    color: fault ?? color,
     metalness: fault ? Math.min(metalness, .35) : metalness,
+    roughness: fault ? .45 : roughness,
+    emissive: fault ?? "#000000",
+    emissiveIntensity: .3,
     opacity,
     transparent: opacity < 1,
     depthWrite: opacity === 1,
   });
-  const base = new THREE.Color(fault ?? color);
-  const { tint = float(1), rough = float(0), height } = detail(surface, high);
+  // Colours and strengths stay adjustable values, so all finishes, and sound
+  // and burst versions of a part, come out as the same shader and are compiled once.
+  const { tint, rough, height } = detail(surface, high);
   const node = material as N;
-  node.colorNode = vec3(base.r, base.g, base.b).mul(tint);
-  node.roughnessNode = max(float(fault ? .45 : roughness).add(rough), .045);
+  node.colorNode = (materialColor as N).mul(tint);
+  node.roughnessNode = max((materialRoughness as N).add(rough), .045);
   if (height) node.normalNode = bump(height);
-  if (fault) node.emissiveNode = vec3(base.r, base.g, base.b).mul(.3);
-  let extra: N = rim(metalness);
-  if (surface === "moulded" && !fault) extra = extra.add(translucency());
+  const extra = rim(uniform(metalness > .5 ? .34 : .26))
+    .add(translucency().mul(uniform(surface === "moulded" && !fault ? 1 : 0)));
   node.outputNode = vec4(output.rgb.add(extra.mul(output.a)), output.a);
   // Darkens only the soft surrounding light, as creases do; the lamp still reaches them.
   if (high && opacity === 1) node.aoNode = mix(float(1), occlusionMap.sample(screenUV).r, occlusionOn);

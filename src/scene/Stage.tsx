@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { PMREMGenerator } from "three/webgpu";
@@ -47,7 +47,9 @@ export function StudioLight({ low }: { low: boolean }) {
   const components = useStore((s) => s.components);
   const explode = useStore((s) => s.explode);
   useEffect(() => touchShadows(), [components, explode]);
-  useEffect(() => {
+  // Fog, shadow filter and studio are part of the compiled materials, so they must be in place
+  // before the first picture: added later, every material would be compiled twice.
+  useLayoutEffect(() => {
     const stage = scene as THREE.Scene & { fogNode?: N };
     stage.fogNode = haze;
     if (light.current) (light.current.shadow as N).filterNode = softShadow;
@@ -60,7 +62,7 @@ export function StudioLight({ low }: { low: boolean }) {
     if (target) focus.value = camera.position.distanceTo(target);
     if (light.current) light.current.shadow.autoUpdate = shadowsMoving();
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     let active = true;
     const { scene: room, box } = studio();
     const generator = new PMREMGenerator(gl as unknown as WebGPURenderer);
@@ -101,7 +103,10 @@ export function StudioLight({ low }: { low: boolean }) {
 }
 
 const ground = new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2);
-const dome = new THREE.SphereGeometry(120, 24, 16);
+/** The floor inside the reach of the lamp; there are no shadows beyond it. */
+const shaded = new THREE.PlaneGeometry(46, 46).rotateX(-Math.PI / 2);
+/** Down to a little below the horizon: the floor covers the rest. */
+const dome = new THREE.SphereGeometry(120, 24, 10, 0, Math.PI * 2, 0, Math.PI * .56);
 const patch = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 
 export function Ground({ low }: { low: boolean }) {
@@ -109,11 +114,11 @@ export function Ground({ low }: { low: boolean }) {
     <>
       <mesh geometry={dome} material={backdropMaterial()} raycast={noRaycast} renderOrder={-10} frustumCulled={false} />
       {!low && (
-        <mesh geometry={ground} position={[0, FLOOR + .002, 0]} receiveShadow raycast={noRaycast} renderOrder={-2}>
+        <mesh geometry={shaded} position={[0, FLOOR + .002, 0]} receiveShadow raycast={noRaycast} renderOrder={-2}>
           <shadowMaterial transparent opacity={.5} color="#04111f" depthWrite={false} />
         </mesh>
       )}
-      <mesh geometry={ground} position={[0, FLOOR, 0]} material={floorMaterial()} layers={floorLayers} raycast={noRaycast} renderOrder={-3} />
+      <mesh geometry={ground} position={[0, FLOOR, 0]} material={floorMaterial()} layers={floorLayers} raycast={noRaycast} renderOrder={1} />
     </>
   );
 }
