@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from './vectors';
 import type { ComponentType, ComponentEntity, Connection, PortDefinition, Vec3 } from './types';
 import { catalog } from './catalog';
 
@@ -31,7 +31,7 @@ export const worldPort = (c: ComponentEntity, port: PortDefinition) =>
 
 /** Outward direction of a port in the component's local frame. */
 export function portDirection(type: ComponentType, port: PortDefinition) {
-  // Tank ports sit on top of the cylinder and face upwards; stored vectors are unreliable.
+  // The tank's nozzle opens upwards; vectors stored by older projects are unreliable.
   if (type === 'tank') return new THREE.Vector3(0, 1, 0);
   const v = new THREE.Vector3(...port.vector);
   if (v.lengthSq() < 1e-6) v.set(...port.position);

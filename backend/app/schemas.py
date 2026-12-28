@@ -1,5 +1,7 @@
-from pydantic import BaseModel, Field
-from typing import Any, Literal
+from pydantic import BaseModel, Field, FiniteFloat
+from typing import Annotated, Any, Literal
+
+Vec3 = Annotated[list[FiniteFloat], Field(min_length=3, max_length=3)]
 
 class Port(BaseModel):
     id: str
@@ -39,8 +41,19 @@ class ProjectUpdate(BaseModel):
     name: str | None = None
     source_pressure: float | None = None
 
+class ValveUpdate(BaseModel):
+    open: bool
+
+class TransformUpdate(BaseModel):
+    position: Vec3
+    rotation: FiniteFloat = 0
+    # three.js XYZ Euler angles in radians. None means yaw only (rotation).
+    rotation3: Vec3 | None = None
+
 class SimulationRequest(BaseModel):
     source_pressure: float = Field(40, ge=0, le=300)
+    # True refreshes readings without asking other clients to start the simulation view.
+    preview: bool = False
 
 class AssetCreate(BaseModel):
     name: str

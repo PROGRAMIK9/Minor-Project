@@ -4,10 +4,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from .database import Base, SessionLocal, engine
 from . import models
-from .schemas import AssetCreate, ComponentCreate, EventEnvelope, ProjectCreate, ProjectUpdate, SimulationRequest
+from .schemas import AssetCreate, ComponentCreate, EventEnvelope, ProjectCreate, ProjectUpdate, SimulationRequest, TransformUpdate, ValveUpdate
 from .simulation import run_simulation
+from .tank_ports import migrate_tank_ports, normalize_tank_ports
 
 Base.metadata.create_all(bind=engine)
+with SessionLocal() as startup_db: migrate_tank_ports(startup_db)
 app = FastAPI(title='PipeLab Digital Twin API', version='0.1.0')
 app.add_middleware(CORSMiddleware, allow_origins=['*'], allow_methods=['*'], allow_headers=['*'])
 connections: dict[str, set[WebSocket]] = {}
@@ -24,7 +26,7 @@ def as_project(p):
     return {'id':p.id,'name':p.name,'source_pressure':p.source_pressure,'components':[as_component(c) for c in p.components],'connections':[{'id':c.id,'from_component':c.from_component,'from_port':c.from_port,'to_component':c.to_component,'to_port':c.to_port} for c in p.connections]}
 async def publish(project_id: str, event: dict):
     stale=[]
-    for socket in connections.get(project_id,set()):
+    for socket in list(connections.get(project_id,())):
         try: await socket.send_json(event)
         except Exception: stale.append(socket)
     for socket in stale: connections[project_id].discard(socket)
@@ -46,12 +48,14 @@ def get_project(project_id: str, db: Session=Depends(db_session)):
     return as_project(p)
 
 @app.put('/projects/{project_id}')
-def update_project(project_id: str, payload: ProjectUpdate, db: Session=Depends(db_session)):
+async def update_project(project_id: str, payload: ProjectUpdate, db: Session=Depends(db_session)):
     p=db.get(models.Project,project_id)
     if not p: raise HTTPException(404,'Project not found')
     if payload.name is not None: p.name=payload.name
     if payload.source_pressure is not None: p.source_pressure=payload.source_pressure
-    db.commit(); db.refresh(p); return as_project(p)
+    db.commit(); db.refresh(p)
+    await publish(project_id, {'version':1,'type':'project_updated','project_id':project_id,'payload':{'id':p.id,'name':p.name,'source_pressure':p.source_pressure}})
+    return as_project(p)
 
 @app.post('/projects/{project_id}/components')
 async def add_component(project_id: str, payload: ComponentCreate, db: Session=Depends(db_session)):
@@ -63,6 +67,7 @@ async def add_component(project_id: str, payload: ComponentCreate, db: Session=D
     if c and c.project_id != project_id:
         raise HTTPException(409, 'Component ID already belongs to another project')
     values = payload.model_dump(exclude={'id'})
+    if payload.type == 'tank': values['ports'] = normalize_tank_ports(values['ports'])
     if c:
         for key, value in values.items():
             setattr(c, key, value)
@@ -75,8 +80,34 @@ async def add_component(project_id: str, payload: ComponentCreate, db: Session=D
 async def update_component(project_id: str, component_id: str, payload: ComponentCreate, db: Session=Depends(db_session)):
     c=db.query(models.ProjectComponent).filter_by(project_id=project_id,id=component_id).first()
     if not c: raise HTTPException(404,'Component not found')
-    for key,value in payload.model_dump(exclude={'id'}).items(): setattr(c,key,value)
+    values = payload.model_dump(exclude={'id'})
+    if payload.type == 'tank': values['ports'] = normalize_tank_ports(values['ports'])
+    for key,value in values.items(): setattr(c,key,value)
     db.commit(); await publish(project_id, {'version':1,'type':'component_updated','project_id':project_id,'payload':as_component(c)}); return as_component(c)
+
+@app.patch('/projects/{project_id}/components/{component_id}/transform')
+async def update_transform(project_id: str, component_id: str, payload: TransformUpdate, db: Session=Depends(db_session)):
+    c=db.query(models.ProjectComponent).filter_by(project_id=project_id,id=component_id).first()
+    if not c: raise HTTPException(404,'Component not found')
+    c.position=payload.position
+    c.rotation=payload.rotation
+    # Clients prefer rotation3 when it exists, so always keep it in step with rotation.
+    c.properties={**(c.properties or {}),'rotation3':payload.rotation3 or [0,payload.rotation,0]}
+    db.commit(); db.refresh(c)
+    component=as_component(c)
+    await publish(project_id, {'version':1,'type':'component_updated','project_id':project_id,'payload':component})
+    return component
+
+@app.patch('/projects/{project_id}/components/{component_id}/valve')
+async def update_valve(project_id: str, component_id: str, payload: ValveUpdate, db: Session=Depends(db_session)):
+    c=db.query(models.ProjectComponent).filter_by(project_id=project_id,id=component_id).first()
+    if not c: raise HTTPException(404,'Component not found')
+    if c.type not in ('valve','tap'): raise HTTPException(422,'Only valves and taps have an open state')
+    c.open=payload.open
+    db.commit(); db.refresh(c)
+    component=as_component(c)
+    await publish(project_id, {'version':1,'type':'component_updated','project_id':project_id,'payload':component})
+    return component
 
 @app.delete('/projects/{project_id}/components/{component_id}')
 async def delete_component(project_id: str, component_id: str, db: Session=Depends(db_session)):
@@ -97,7 +128,7 @@ async def add_connection(project_id: str, payload: dict, db: Session=Depends(db_
     else:
         c=models.Connection(project_id=project_id, **values)
         if connection_id: c.id=connection_id
-    db.add(c); db.commit(); await publish(project_id, {'version':1,'type':'connection_created','project_id':project_id,'payload':payload}); return {'id':c.id,**values}
+    db.add(c); db.commit(); await publish(project_id, {'version':1,'type':'connection_created','project_id':project_id,'payload':{'id':c.id,**values}}); return {'id':c.id,**values}
 
 @app.delete('/projects/{project_id}/connections/{connection_id}')
 async def delete_connection(project_id: str, connection_id: str, db: Session=Depends(db_session)):
@@ -110,7 +141,7 @@ async def simulate_project(project_id: str, payload: SimulationRequest, db: Sess
     p=db.get(models.Project,project_id)
     if not p: raise HTTPException(404,'Project not found')
     result=run_simulation([as_component(c) for c in p.components],[{'from_component':c.from_component,'from_port':c.from_port,'to_component':c.to_component,'to_port':c.to_port} for c in p.connections],payload.source_pressure)
-    sim=models.Simulation(project_id=project_id,source_pressure=payload.source_pressure,result=result); db.add(sim); db.add(models.SimulationEvent(project_id=project_id,event_type='simulation_completed',payload={'pressure':payload.source_pressure,'diagnostic':result['diagnostic'],'leaks':result['leaks']})); db.commit(); await publish(project_id, {'version':1,'type':'simulation_completed','project_id':project_id,'payload':result}); return result
+    sim=models.Simulation(project_id=project_id,source_pressure=payload.source_pressure,result=result); db.add(sim); db.add(models.SimulationEvent(project_id=project_id,event_type='simulation_completed',payload={'pressure':payload.source_pressure,'diagnostic':result['diagnostic'],'leaks':result['leaks']})); db.commit(); await publish(project_id, {'version':1,'type':'simulation_completed','project_id':project_id,'payload':{**result,'source_pressure':payload.source_pressure,'preview':payload.preview}}); return result
 
 @app.post('/projects/{project_id}/reset')
 async def reset_project(project_id: str, db: Session=Depends(db_session)):

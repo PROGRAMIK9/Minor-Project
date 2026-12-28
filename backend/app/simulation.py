@@ -1,13 +1,18 @@
 from collections import deque
 from math import cos, sin
 
+def rotate_local(local, rotation) -> tuple[float, float, float]:
+    """Rotate like three.js Euler order "XYZ": the matrix is Rx*Ry*Rz, so Z applies first."""
+    x, y, z = local; rx, ry, rz = rotation
+    x, y = x*cos(rz)-y*sin(rz), x*sin(rz)+y*cos(rz)
+    x, z = x*cos(ry)+z*sin(ry), -x*sin(ry)+z*cos(ry)
+    y, z = y*cos(rx)-z*sin(rx), y*sin(rx)+z*cos(rx)
+    return x, y, z
+
 def port_world_position(component: dict, port: dict) -> tuple[float, float, float]:
     position = component.get('position', [0, 0, 0]); local = port.get('position', [0, 0, 0])
     rotation = component.get('rotation3') or [0, component.get('rotation', 0), 0]
-    x, y, z = local; rx, ry, rz = rotation
-    y, z = y*cos(rx)-z*sin(rx), y*sin(rx)+z*cos(rx)
-    x, z = x*cos(ry)+z*sin(ry), -x*sin(ry)+z*cos(ry)
-    x, y = x*cos(rz)-y*sin(rz), x*sin(rz)+y*cos(rz)
+    x, y, z = rotate_local(local, rotation)
     return (position[0]+x, position[1]+y, position[2]+z)
 
 def connection_is_aligned(edge: dict, by_id: dict) -> bool:

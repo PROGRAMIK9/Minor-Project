@@ -17,10 +17,34 @@ import {
   snapPlacement,
 } from "../domain/placement";
 import type { PlacementProbe, PlacementSnap } from "../domain/placement";
-import * as THREE from "three";
+import * as THREE from "../domain/vectors";
 import { projectApi } from "../services/api";
-import { usePresence } from "../services/presence";
-import type { SimulatedLeak } from "../services/api";
+import type {
+  ApiComponent,
+  ApiConnection,
+  ApiEvent,
+  ApiSimulation,
+  SimulatedLeak,
+} from "../services/api";
+import {
+  bumpVersion,
+  createComponent,
+  createConnection,
+  isHeld,
+  markSkipped,
+  mergeComponent,
+  mergeProject,
+  PROJECT_KEY,
+  removeComponent,
+  removeConnection,
+  saveComponent,
+  savePressure,
+  saveTransform,
+  saveValve,
+  setInteraction,
+  setReleaseHandler,
+  syncVersion,
+} from "./sync";
 import { storeAsset } from "../services/assetStorage";
 import {
   flowResistance,
@@ -48,7 +72,7 @@ const initial: ComponentEntity[] = [
     flowResistance: 0,
     open: true,
     opening: 1,
-    ports: [{ ...catalog[4].ports[0], position: [.59, .25, 0] }],
+    ports: catalog[4].ports,
     status: "normal",
     pressure: 40,
     flow: 0,
@@ -223,6 +247,9 @@ type Store = {
   diagnostic: Diagnostic;
   leaks: SimulatedLeak[];
   projectId: string | null;
+  projectName: string;
+  /** Call while a part is being dragged, so remote updates cannot move it. */
+  setInteracting: (componentId: string | null) => void;
   apiStatus: "connecting" | "connected" | "error";
   apiError: string | null;
   customAssets: CustomAsset[];
@@ -255,6 +282,9 @@ type Store = {
   setResolvedQuality: (q: "high" | "low") => void;
   perf: PerfStats;
   setPerf: (p: PerfStats) => void;
+  /** Graphics API drawing the scene; null until it has started. */
+  rendererBackend: "webgpu" | "webgl2" | "2d" | null;
+  setRendererBackend: (backend: "webgpu" | "webgl2" | "2d" | null) => void;
   setFluid: (id: string, fluid: string) => void;
   setAgeDays: (id: string, ageDays: number) => void;
   align: () => void;
@@ -283,6 +313,172 @@ const syncError = (set: (partial: Partial<Store>) => void, error: unknown) =>
       ? error.message
       : "Unable to reach PipeLab API",
   });
+let initializeInFlight = false;
+let ownSimulations = 0;
+let refetchTimer: ReturnType<typeof setTimeout> | undefined;
+let rerunTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Re-read the whole project, coalesced; retried when edits happen during the read. */
+function scheduleRefetch(delay = 80, attempt = 0) {
+  clearTimeout(refetchTimer);
+  refetchTimer = setTimeout(async () => {
+    const projectId = useStore.getState().projectId;
+    if (!projectId) return;
+    const started = syncVersion();
+    try {
+      const project = await projectApi.getProject(projectId);
+      if (syncVersion() !== started && attempt < 3) {
+        scheduleRefetch(150, attempt + 1);
+        return;
+      }
+      useStore.setState((s) => {
+        const merged = mergeProject(s, project);
+        return {
+          ...merged,
+          selected: merged.components.some((c) => c.id === s.selected) ? s.selected : null,
+          apiStatus: "connected",
+          apiError: null,
+        };
+      });
+    } catch (error) {
+      syncError(useStore.setState, error);
+    }
+  }, delay);
+}
+
+/** A remote edit made the running simulation stale: recompute unless its author does first. */
+function scheduleRerun() {
+  if (!useStore.getState().running) return;
+  clearTimeout(rerunTimer);
+  rerunTimer = setTimeout(() => {
+    if (useStore.getState().running) void useStore.getState().runSimulation();
+  }, 500);
+}
+
+/** Apply a service event. This never writes back to the service, so events cannot loop. */
+function applyEvent(event: ApiEvent) {
+  const set = useStore.setState;
+  switch (event.type) {
+    case "component_added":
+    case "component_updated": {
+      if (!event.payload) return scheduleRefetch();
+      const incoming = projectApi.fromComponent(event.payload as ApiComponent);
+      if (isHeld(incoming.id)) return void markSkipped(incoming.id);
+      bumpVersion();
+      const before = useStore.getState().components.find((c) => c.id === incoming.id);
+      set((s) => ({ components: mergeComponent(s.components, incoming) }));
+      const changed = !before || before.open !== incoming.open ||
+        before.position.some((v, i) => Math.abs(v - incoming.position[i]) > 1e-6);
+      if (changed) scheduleRerun();
+      return;
+    }
+    case "component_removed": {
+      const removed = (event.payload as { component_id?: string } | undefined)?.component_id;
+      if (!removed) return scheduleRefetch();
+      bumpVersion();
+      const existed = useStore.getState().components.some((c) => c.id === removed);
+      set((s) => ({
+        components: s.components.filter((c) => c.id !== removed),
+        connections: s.connections.filter((c) =>
+          c.fromComponent !== removed && c.toComponent !== removed
+        ),
+        selected: s.selected === removed ? null : s.selected,
+      }));
+      if (existed) scheduleRerun();
+      return;
+    }
+    case "connection_created": {
+      const payload = event.payload as Partial<ApiConnection> | undefined;
+      if (!payload?.id) return scheduleRefetch();
+      const edge = projectApi.fromConnection(payload as ApiConnection);
+      if (isHeld(edge.id)) return void markSkipped(edge.id);
+      bumpVersion();
+      const known = useStore.getState().connections.some((c) => c.id === edge.id);
+      set((s) => ({ connections: [...s.connections.filter((c) => c.id !== edge.id), edge] }));
+      if (!known) scheduleRerun();
+      return;
+    }
+    case "connection_removed": {
+      const removed = (event.payload as { connection_id?: string } | undefined)?.connection_id;
+      if (!removed) return scheduleRefetch();
+      bumpVersion();
+      const existed = useStore.getState().connections.some((c) => c.id === removed);
+      set((s) => ({ connections: s.connections.filter((c) => c.id !== removed) }));
+      if (existed) scheduleRerun();
+      return;
+    }
+    case "project_updated": {
+      const payload = event.payload as { name?: string; source_pressure?: number } | undefined;
+      if (!payload) return scheduleRefetch();
+      if (isHeld(PROJECT_KEY)) return void markSkipped(PROJECT_KEY);
+      bumpVersion();
+      const changed = payload.source_pressure !== undefined &&
+        payload.source_pressure !== useStore.getState().pressure;
+      set((s) => ({
+        projectName: payload.name ?? s.projectName,
+        pressure: payload.source_pressure ?? s.pressure,
+      }));
+      if (changed) scheduleRerun();
+      return;
+    }
+    case "simulation_completed": {
+      const result = event.payload as ApiSimulation | undefined;
+      // The request that started our own run already delivers its result.
+      if (!result?.components || ownSimulations > 0) return;
+      clearTimeout(rerunTimer);
+      const { components, diagnostic, leaks } = projectApi.fromSimulation(result);
+      set((s) => ({
+        ...withReadings(s.components, components),
+        diagnostic,
+        leaks,
+        running: s.running || !result.preview,
+      }));
+      return;
+    }
+    case "simulation_stopped":
+      clearTimeout(rerunTimer);
+      set({ running: false, leaks: [], diagnostic: readyDiagnostic });
+      // The service also sends this after a reset, which replaces the network.
+      return scheduleRefetch();
+  }
+}
+
+/** Ask the service to simulate. A preview refreshes readings without starting the flow view. */
+async function simulate(preview: boolean) {
+  const { projectId, pressure } = useStore.getState();
+  if (!projectId) return;
+  clearTimeout(rerunTimer);
+  ownSimulations += 1;
+  try {
+    const result = await projectApi.simulate(projectId, pressure, preview);
+    useStore.setState((s) => ({
+      ...withReadings(s.components, result.components),
+      diagnostic: result.diagnostic,
+      leaks: result.leaks,
+      running: preview ? s.running : true,
+      apiStatus: "connected",
+      apiError: null,
+    }));
+  } catch (error) {
+    syncError(useStore.setState, error);
+  } finally {
+    ownSimulations -= 1;
+  }
+}
+
+/** Copy simulation readings only, so a result can never move or resurrect a part. */
+function withReadings(current: ComponentEntity[], simulated: ComponentEntity[]) {
+  const byId = new Map(simulated.map((c) => [c.id, c]));
+  return {
+    components: current.map((c) => {
+      const r = byId.get(c.id);
+      return r
+        ? { ...c, pressure: r.pressure, flow: r.flow, status: r.status, health: r.health ?? c.health, lifeDays: r.lifeDays ?? c.lifeDays }
+        : c;
+    }),
+  };
+}
+
 export const useStore = create<Store>((set, get) => ({
   components: initial,
   connections: initialConnections,
@@ -294,6 +490,8 @@ export const useStore = create<Store>((set, get) => ({
   diagnostic: readyDiagnostic,
   leaks: [],
   projectId: null,
+  projectName: "",
+  setInteracting: setInteraction,
   apiStatus: "connecting",
   apiError: null,
   connectionMode: false,
@@ -304,6 +502,8 @@ export const useStore = create<Store>((set, get) => ({
   customAssets: [],
   activeCustom: null,
   initialize: async () => {
+    if (initializeInFlight) return;
+    initializeInFlight = true;
     try {
       const project = await projectApi.getOrCreateProject();
       if (!project.components.length) {
@@ -375,109 +575,28 @@ export const useStore = create<Store>((set, get) => ({
         }
       }
       const hydrated = await projectApi.getProject(project.id);
-      const applyProject = async () => {
-        try {
-          const current = await projectApi.getProject(project.id);
-          set({
-            ...projectApi.fromProject(current),
-            projectId: current.id,
-            apiStatus: "connected",
-            apiError: null,
-          });
-        } catch (error) {
-          syncError(set, error);
-        }
-      };
       set({
         ...projectApi.fromProject(hydrated),
         projectId: hydrated.id,
         apiStatus: "connected",
         apiError: null,
       });
+      setReleaseHandler(() => scheduleRefetch());
       projectApi.subscribe(
         project.id,
-        (event) => {
-          if (event.type === "presence" || event.type === "presence_leave") {
-            usePresence.getState().receive(event);
-            return;
-          }
-          usePresence.getState().record(event.type.replace(/_/g, " "), "service");
-          // Apply component payloads in place instead of re-fetching the whole
-          // project (paper E4: 6.3 ms vs 132.8 ms median at 50 clients).
-          if (
-            (event.type === "component_updated" ||
-              event.type === "component_added") && event.payload
-          ) {
-            const incoming = projectApi.fromComponent(
-              event.payload as unknown as Parameters<typeof projectApi.fromComponent>[0],
-            );
-            const current = get().components;
-            const known = current.find((c) => c.id === incoming.id);
-            set({
-              components: known
-                ? current.map((c) =>
-                  c.id === incoming.id
-                    ? {
-                      ...incoming,
-                      // Keep live simulation readings; the stored row has none.
-                      pressure: c.pressure,
-                      flow: c.flow,
-                      status: c.status,
-                      health: c.health,
-                      lifeDays: c.lifeDays,
-                    }
-                    : c
-                )
-                : [...current, incoming],
-            });
-            return;
-          }
-          if (event.type === "component_removed" && event.payload) {
-            const removed = String(
-              (event.payload as unknown as { component_id?: string }).component_id,
-            );
-            set({
-              components: get().components.filter((c) => c.id !== removed),
-              connections: get().connections.filter((c) =>
-                c.fromComponent !== removed && c.toComponent !== removed
-              ),
-              selected: get().selected === removed ? null : get().selected,
-            });
-            return;
-          }
-          if (event.type === "simulation_completed" && event.payload) {
-            set({
-              components: event.payload.components.map((component) => ({
-                ...component,
-                maxPressure: component.max_pressure,
-                pressureLoss: component.pressure_loss,
-                flowResistance: component.flow_resistance,
-                pressure: Number(component.pressure ?? 0),
-                flow: Number(component.flow ?? 0),
-                status: component.status ??
-                  (Number(component.pressure ?? 0) >
-                      Number(component.max_pressure ?? 70)
-                    ? "failed"
-                    : "normal"),
-                ...(component.properties ?? {}),
-              })),
-              diagnostic: event.payload.diagnostic,
-              leaks: event.payload.leaks ?? [],
-              running: get().running,
-            });
-            return;
-          }
-          void applyProject();
-        },
+        applyEvent,
         () =>
           set({
             apiStatus: "error",
-            apiError: "The project event socket disconnected.",
+            apiError: "Live updates disconnected. Reconnecting…",
           }),
-        () => usePresence.getState().join(project.id),
+        // Anything missed while the socket was down is recovered here.
+        () => scheduleRefetch(0),
       );
     } catch (error) {
       syncError(set, error);
+    } finally {
+      initializeInFlight = false;
     }
   },
   setSelected: (selected) => set({ selected }),
@@ -554,15 +673,15 @@ export const useStore = create<Store>((set, get) => ({
     });
     const projectId = get().projectId;
     if (projectId) {
-      void projectApi.addComponent(projectId, component).then(() =>
+      void createComponent(projectId, component).then(() =>
         Promise.all([
           result.removed
-            ? projectApi.deleteConnection(projectId, result.removed.id)
+            ? removeConnection(projectId, result.removed.id)
             : undefined,
           ...result.added.map((edge) =>
-            projectApi.addConnection(projectId, edge)
+            createConnection(projectId, edge)
           ),
-          ...result.moved.map((c) => projectApi.updateComponent(projectId, c)),
+          ...result.moved.map((c) => saveTransform(projectId, c)),
         ])
       ).catch((error) => syncError(set, error));
     }
@@ -577,7 +696,7 @@ export const useStore = create<Store>((set, get) => ({
       ...(wasRunning ? { leaks: [], diagnostic: readyDiagnostic } : {}),
     }));
     if (get().projectId) {
-      void projectApi.updateComponent(get().projectId!, updated).then(() => {
+      void saveTransform(get().projectId!, updated).then(() => {
         if (wasRunning) {
           void get().runSimulation();
         }
@@ -587,12 +706,13 @@ export const useStore = create<Store>((set, get) => ({
   rotate: (componentId, rotation) => {
     const component = get().components.find((c) => c.id === componentId);
     if (!component) return;
-    const updated = { ...component, rotation };
+    const [x, , z] = component.rotation3 ?? [0, 0, 0];
+    const updated = { ...component, rotation, rotation3: [x, rotation, z] as Vec3 };
     set((s) => ({
       components: s.components.map((c) => c.id === componentId ? updated : c),
     }));
     if (get().projectId) {
-      void projectApi.updateComponent(get().projectId!, updated).catch(
+      void saveTransform(get().projectId!, updated).catch(
         (error) => syncError(set, error),
       );
     }
@@ -600,12 +720,12 @@ export const useStore = create<Store>((set, get) => ({
   setRotation3: (componentId, rotation3) => {
     const component = get().components.find((c) => c.id === componentId);
     if (!component) return;
-    const updated = { ...component, rotation3 };
+    const updated = { ...component, rotation: rotation3[1], rotation3 };
     set((s) => ({
       components: s.components.map((c) => c.id === componentId ? updated : c),
     }));
     if (get().projectId) {
-      void projectApi.updateComponent(get().projectId!, updated).catch(
+      void saveTransform(get().projectId!, updated).catch(
         (error) => syncError(set, error),
       );
     }
@@ -626,7 +746,7 @@ export const useStore = create<Store>((set, get) => ({
     }));
     const projectId = get().projectId;
     if (projectId) {
-      void projectApi.updateComponent(projectId, updated).then(() =>
+      void saveComponent(projectId, updated).then(() =>
         get().refreshSimulation()
       ).catch((error) => syncError(set, error));
     }
@@ -648,7 +768,7 @@ export const useStore = create<Store>((set, get) => ({
     }));
     const projectId = get().projectId;
     if (projectId) {
-      void projectApi.updateComponent(projectId, updated).then(() =>
+      void saveComponent(projectId, updated).then(() =>
         get().refreshSimulation()
       ).catch((error) => syncError(set, error));
     }
@@ -664,6 +784,8 @@ export const useStore = create<Store>((set, get) => ({
   },
   setResolvedQuality: (resolvedQuality) => set({ resolvedQuality }),
   setPerf: (perf) => set({ perf }),
+  rendererBackend: null,
+  setRendererBackend: (rendererBackend) => set({ rendererBackend }),
   setFluid: (componentId, fluid) => {
     const component = get().components.find((c) => c.id === componentId);
     if (!component) return;
@@ -673,7 +795,7 @@ export const useStore = create<Store>((set, get) => ({
     }));
     const projectId = get().projectId;
     if (projectId) {
-      void projectApi.updateComponent(projectId, updated).then(() =>
+      void saveComponent(projectId, updated).then(() =>
         get().refreshSimulation()
       ).catch((error) => syncError(set, error));
     }
@@ -687,7 +809,7 @@ export const useStore = create<Store>((set, get) => ({
     }));
     const projectId = get().projectId;
     if (projectId) {
-      void projectApi.updateComponent(projectId, updated).then(() =>
+      void saveComponent(projectId, updated).then(() =>
         get().refreshSimulation()
       ).catch((error) => syncError(set, error));
     }
@@ -702,8 +824,8 @@ export const useStore = create<Store>((set, get) => ({
       if (before.projectId) {
         const projectId = before.projectId;
         void Promise.all([
-          ...repair.removed.map((edge) => projectApi.deleteConnection(projectId, edge.id)),
-          ...repair.added.map((edge) => projectApi.addConnection(projectId, edge)),
+          ...repair.removed.map((edge) => removeConnection(projectId, edge.id)),
+          ...repair.added.map((edge) => createConnection(projectId, edge)),
         ]).catch((error) => syncError(set, error));
       }
     }
@@ -751,17 +873,17 @@ export const useStore = create<Store>((set, get) => ({
         if (state.projectId) {
           const projectId = state.projectId;
           void Promise.all([
-            projectApi.updateComponent(projectId, moved),
+            saveTransform(projectId, moved),
             ...selectedEdges.map((edge) =>
-              projectApi.deleteConnection(projectId, edge.id)
+              removeConnection(projectId, edge.id)
             ),
             result.removed
-              ? projectApi.deleteConnection(projectId, result.removed.id)
+              ? removeConnection(projectId, result.removed.id)
               : undefined,
             ...result.added.map((edge) =>
-              projectApi.addConnection(projectId, edge)
+              createConnection(projectId, edge)
             ),
-            ...result.moved.map((c) => projectApi.updateComponent(projectId, c)),
+            ...result.moved.map((c) => saveTransform(projectId, c)),
           ]).catch((error) => syncError(set, error));
         }
         return;
@@ -821,7 +943,7 @@ export const useStore = create<Store>((set, get) => ({
     set({ components: next });
     if (state.projectId) {
       void Promise.all(
-        next.map((c) => projectApi.updateComponent(state.projectId!, c)),
+        next.map((c) => saveTransform(state.projectId!, c)),
       ).catch((error) => syncError(set, error));
     }
   },
@@ -889,10 +1011,10 @@ export const useStore = create<Store>((set, get) => ({
       if (state.projectId) {
         const projectId = state.projectId;
         void Promise.all([
-          projectApi.deleteConnection(projectId, choice.edge.id),
-          projectApi.addConnection(projectId, a),
-          projectApi.addConnection(projectId, b),
-          ...changed.map((c) => projectApi.updateComponent(projectId, c)),
+          removeConnection(projectId, choice.edge.id),
+          createConnection(projectId, a),
+          createConnection(projectId, b),
+          ...changed.map((c) => saveTransform(projectId, c)),
         ]).catch((error) => syncError(set, error));
       }
       return;
@@ -953,8 +1075,8 @@ export const useStore = create<Store>((set, get) => ({
     }));
     if (state.projectId) {
       void Promise.all([
-        projectApi.addConnection(state.projectId, connection),
-        moved ? projectApi.updateComponent(state.projectId, moved) : undefined,
+        createConnection(state.projectId, connection),
+        moved ? saveTransform(state.projectId, moved) : undefined,
       ]).catch((error) => syncError(set, error));
     }
   },
@@ -969,7 +1091,7 @@ export const useStore = create<Store>((set, get) => ({
       connections: s.connections.filter((c) => c.id !== connection.id),
     }));
     if (state.projectId) {
-      void projectApi.deleteConnection(state.projectId, connection.id).catch(
+      void removeConnection(state.projectId, connection.id).catch(
         (error) => syncError(set, error),
       );
     }
@@ -983,7 +1105,7 @@ export const useStore = create<Store>((set, get) => ({
       selected: null,
     }));
     if (get().projectId) {
-      void projectApi.deleteComponent(get().projectId!, componentId).catch(
+      void removeComponent(get().projectId!, componentId).catch(
         (error) => syncError(set, error),
       );
     }
@@ -995,46 +1117,30 @@ export const useStore = create<Store>((set, get) => ({
       ...(wasRunning ? { leaks: [], diagnostic: readyDiagnostic } : {}),
     });
     if (get().projectId) {
-      void projectApi.updatePressure(get().projectId!, pressure).then(() => {
+      void savePressure(get().projectId!, pressure).then(() => {
         if (wasRunning) {
           void get().runSimulation();
         }
       }).catch((error) => syncError(set, error));
     }
   },
-  refreshSimulation: async () => {
-    const projectId = get().projectId;
-    if (!projectId) return;
-    try {
-      const result = await projectApi.simulate(projectId, get().pressure);
-      set({
-        ...result,
-        running: get().running,
-        apiStatus: "connected",
-        apiError: null,
-      });
-    } catch (error) {
-      syncError(set, error);
-    }
-  },
+  refreshSimulation: () => simulate(!get().running),
   runSimulation: async () => {
-    const projectId = get().projectId;
-    if (!projectId) {
+    if (!get().projectId) {
       set({
         apiStatus: "error",
         apiError: "The project has not been loaded from the API.",
       });
       return;
     }
-    try {
-      const result = await projectApi.simulate(projectId, get().pressure);
-      set({ ...result, running: true, apiStatus: "connected", apiError: null });
-    } catch (error) {
-      syncError(set, error);
-    }
+    await simulate(false);
   },
-  stopSimulation: () =>
-    set({ running: false, leaks: [], diagnostic: readyDiagnostic }),
+  stopSimulation: () => {
+    clearTimeout(rerunTimer);
+    set({ running: false, leaks: [], diagnostic: readyDiagnostic });
+    const projectId = get().projectId;
+    if (projectId) projectApi.send(projectId, "simulation_stopped", { reason: "user" });
+  },
   reset: async () => {
     const projectId = get().projectId;
     if (!projectId) return;
@@ -1068,7 +1174,7 @@ export const useStore = create<Store>((set, get) => ({
       ...(wasRunning ? { leaks: [], diagnostic: readyDiagnostic } : {}),
     }));
     if (get().projectId) {
-      void projectApi.updateComponent(get().projectId!, updated).then(() => {
+      void saveValve(get().projectId!, updated).then(() => {
         if (wasRunning) {
           void get().runSimulation();
         }

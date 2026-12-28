@@ -14,3 +14,4 @@ docs/paper/*.synctex.gz
 # Local SQLite fallback database
 backend/pipelab.db
 pipelab.db
+.venv/

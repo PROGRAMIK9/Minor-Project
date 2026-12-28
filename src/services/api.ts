@@ -4,18 +4,20 @@ import type { Diagnostic } from '../domain/simulation';
 const baseUrl = (import.meta.env.VITE_API_URL ?? `${window.location.protocol}//${window.location.hostname}:8000`).replace(/\/$/, '');
 const socketUrl = baseUrl.replace(/^http/, 'ws');
 let socket: WebSocket | null = null;
+let unsubscribe: (() => void) | null = null;
 const seedsInProgress = new Map<string, Promise<void>>();
 
-type ApiComponent = Omit<ComponentEntity, 'maxPressure' | 'pressureLoss' | 'flowResistance' | 'pressure' | 'flow' | 'status'> & {
+export type ApiComponent = Omit<ComponentEntity, 'maxPressure' | 'pressureLoss' | 'flowResistance' | 'pressure' | 'flow' | 'status'> & {
   max_pressure: number; pressure_loss: number; flow_resistance: number;
   pressure?: number; flow?: number; status?: ComponentEntity['status'];
   properties?: Record<string, unknown>;
 };
-type ApiConnection = { id: string; from_component: string; from_port: string; to_component: string; to_port: string };
-type ApiProject = { id: string; name: string; source_pressure: number; components: ApiComponent[]; connections: ApiConnection[] };
-type ApiSimulation = { components: ApiComponent[]; diagnostic: Diagnostic; leaks?: SimulatedLeak[] };
+export type ApiConnection = { id: string; from_component: string; from_port: string; to_component: string; to_port: string };
+export type ApiProject = { id: string; name: string; source_pressure: number; components: ApiComponent[]; connections: ApiConnection[] };
+export type ApiDiagnostic = { root_cause: ApiComponent | null; secondary_effects: ApiComponent[]; message: string; recommendation: string };
+export type ApiSimulation = { components: ApiComponent[]; diagnostic: ApiDiagnostic; leaks?: SimulatedLeak[]; source_pressure?: number; preview?: boolean };
 export type SimulatedLeak = { component_id: string; port_id: string; position: [number, number, number]; pressure: number; kind?: 'leak' | 'outlet' | 'break' };
-export type ApiEvent = { version?: number; type: string; project_id?: string; payload?: ApiSimulation };
+export type ApiEvent = { version?: number; type: string; project_id?: string; payload?: unknown };
 
 const fromApi = (component: ApiComponent): ComponentEntity => ({
   ...component,
@@ -26,6 +28,17 @@ const fromApi = (component: ApiComponent): ComponentEntity => ({
   flow: Number(component.flow ?? 0),
   status: component.status ?? 'normal',
   ...(component.properties ?? {}),
+});
+/** Used for simulate responses and simulation_completed events alike. */
+const fromApiSimulation = ({ components, diagnostic, leaks }: ApiSimulation) => ({
+  components: components.map(fromApi),
+  diagnostic: {
+    rootCause: diagnostic?.root_cause ? fromApi(diagnostic.root_cause) : null,
+    secondaryEffects: (diagnostic?.secondary_effects ?? []).map(fromApi),
+    message: diagnostic?.message ?? '',
+    recommendation: diagnostic?.recommendation ?? '',
+  } satisfies Diagnostic,
+  leaks: leaks ?? [],
 });
 const fromApiConnection = (connection: ApiConnection): Connection => ({
   id: connection.id,
@@ -59,6 +72,10 @@ export const projectApi = {
   getProject(projectId: string) { return request<ApiProject>(`/projects/${projectId}`); },
   async getOrCreateProject(): Promise<ApiProject> {
     const projects = await request<Array<{ id: string }>>('/projects');
+    for (const project of projects) {
+      const loaded = await request<ApiProject>(`/projects/${project.id}`);
+      if (loaded.components.length) return loaded;
+    }
     if (projects.length) return request<ApiProject>(`/projects/${projects[0].id}`);
     return request<ApiProject>('/projects', { method: 'POST', body: JSON.stringify({ name: 'Untitled system' }) });
   },
@@ -90,9 +107,9 @@ export const projectApi = {
     seedsInProgress.set(projectId, task);
     return task;
   },
-  async simulate(projectId: string, pressure: number) {
-    const result = await request<ApiSimulation>(`/projects/${projectId}/simulate`, { method: 'POST', body: JSON.stringify({ source_pressure: pressure }) });
-    return { components: result.components.map(fromApi), diagnostic: result.diagnostic, leaks: result.leaks ?? [] };
+  async simulate(projectId: string, pressure: number, preview = false) {
+    const result = await request<ApiSimulation>(`/projects/${projectId}/simulate`, { method: 'POST', body: JSON.stringify({ source_pressure: pressure, preview }) });
+    return fromApiSimulation(result);
   },
   async reset(projectId: string) { return request<ApiProject>(`/projects/${projectId}/reset`, { method: 'POST' }); },
   async updatePressure(projectId: string, pressure: number) { return request(`/projects/${projectId}`, { method: 'PUT', body: JSON.stringify({ source_pressure: pressure }) }); },
@@ -100,14 +117,36 @@ export const projectApi = {
   async addConnection(projectId: string, connection: Connection) { return request(`/projects/${projectId}/connections`, { method: 'POST', body: JSON.stringify(toApiConnection(connection)) }); },
   async deleteConnection(projectId: string, connectionId: string) { return request(`/projects/${projectId}/connections/${connectionId}`, { method: 'DELETE' }); },
   async updateComponent(projectId: string, component: ComponentEntity) { return request(`/projects/${projectId}/components/${component.id}`, { method: 'PUT', body: JSON.stringify(toApi(component)) }); },
+  /** Field-level writes: they cannot overwrite another client's change to other fields. */
+  async setTransform(projectId: string, component: ComponentEntity) {
+    const rotation3 = component.rotation3 ?? [0, component.rotation, 0];
+    return request(`/projects/${projectId}/components/${component.id}/transform`, { method: 'PATCH', body: JSON.stringify({ position: component.position, rotation: rotation3[1], rotation3 }) });
+  },
+  async setValve(projectId: string, componentId: string, open: boolean) { return request(`/projects/${projectId}/components/${componentId}/valve`, { method: 'PATCH', body: JSON.stringify({ open }) }); },
   async deleteComponent(projectId: string, componentId: string) { return request(`/projects/${projectId}/components/${componentId}`, { method: 'DELETE' }); },
+  /** Subscribe to project events, reconnecting with back-off. onOpen runs on every (re)connect. */
   subscribe(projectId: string, onEvent: (event: ApiEvent) => void, onError: () => void, onOpen?: () => void) {
-    socket?.close();
-    socket = new WebSocket(`${socketUrl}/ws/projects/${projectId}`);
-    socket.onmessage = event => onEvent(JSON.parse(event.data) as ApiEvent);
-    socket.onerror = onError;
-    socket.onopen = () => onOpen?.();
-    return () => { socket?.close(); socket = null; };
+    unsubscribe?.();
+    let closed = false, attempt = 0, timer: ReturnType<typeof setTimeout> | undefined;
+    const open = () => {
+      const current = new WebSocket(`${socketUrl}/ws/projects/${projectId}`);
+      socket = current;
+      current.onopen = () => { attempt = 0; onOpen?.(); };
+      current.onmessage = message => {
+        let event: ApiEvent;
+        try { event = JSON.parse(message.data) as ApiEvent; } catch { return; }
+        onEvent(event);
+      };
+      current.onclose = () => {
+        if (closed) return;
+        onError();
+        timer = setTimeout(open, Math.min(10_000, 500 * 2 ** attempt++));
+      };
+    };
+    open();
+    const stop = () => { closed = true; clearTimeout(timer); socket?.close(); socket = null; if (unsubscribe === stop) unsubscribe = null; };
+    unsubscribe = stop;
+    return stop;
   },
   /** Send a client event in the v1 envelope; the service relays it to every subscriber. */
   send(projectId: string, type: string, payload: Record<string, unknown>) {
@@ -116,5 +155,7 @@ export const projectApi = {
     return true;
   },
   fromComponent(component: ApiComponent) { return fromApi(component); },
-  fromProject(project: ApiProject) { return { components: project.components.map(fromApi), connections: project.connections.map(fromApiConnection), pressure: project.source_pressure }; },
+  fromSimulation(result: ApiSimulation) { return fromApiSimulation(result); },
+  fromConnection(connection: ApiConnection) { return fromApiConnection(connection); },
+  fromProject(project: ApiProject) { return { projectName: project.name, components: project.components.map(fromApi), connections: project.connections.map(fromApiConnection), pressure: project.source_pressure }; },
 };
