@@ -1,10 +1,13 @@
+import { sealedConnections } from "../domain/placement";
 import type { ComponentEntity, Connection } from "../domain/types";
 
 /**
  * The port where water enters each part. Walks outward from the source like the
- * simulation does: a closed valve or tap gets pressure but passes nothing on.
+ * simulation does: a closed valve or tap gets pressure but passes nothing on,
+ * and a burst part loses all its water.
  */
 export function waterEntries(components: ComponentEntity[], connections: Connection[]) {
+  const sealed = sealedConnections(components, connections);
   const byId = new Map(components.map((c) => [c.id, c]));
   const source = components.find((c) => c.type === "tank") ?? components[0];
   const entries = new Map<string, string | null>();
@@ -13,8 +16,8 @@ export function waterEntries(components: ComponentEntity[], connections: Connect
   const queue = [source.id];
   for (let id = queue.shift(); id; id = queue.shift()) {
     const part = byId.get(id)!;
-    if ((part.type === "valve" || part.type === "tap") && !part.open) continue;
-    for (const edge of connections) {
+    if (part.burst || ((part.type === "valve" || part.type === "tap") && !part.open)) continue;
+    for (const edge of sealed) {
       const next = edge.fromComponent === id
         ? { id: edge.toComponent, port: edge.toPort }
         : edge.toComponent === id

@@ -39,8 +39,8 @@ function PerfProbe({ dpr, onSlow, onFast }: { dpr: number; onSlow: () => void; o
       const fps = a.frames / a.time;
       a.fps = a.fps ? a.fps * .5 + fps * .5 : fps;
       if (a.time > .35) {
-        a.slow = a.fps < 42 ? a.slow + 1 : 0;
-        a.fast = a.fps > 56 ? a.fast + 1 : 0;
+        a.slow = a.fps < 36 ? a.slow + 1 : 0;
+        a.fast = a.fps > 45 ? a.fast + 1 : 0;
         if (a.slow >= 4) {
           a.slow = 0;
           onSlow();
@@ -65,12 +65,15 @@ export default function Scene3D({ onUnavailable }: { onUnavailable: () => void }
   const [tooSlow, setTooSlow] = useState(false);
   const [forceWebGL, setForceWebGL] = useState(() => requestedRenderer() === "webgl");
   const low = quality === "low" || (quality === "auto" && (detected.low || tooSlow));
-  useEffect(() => setResolvedQuality(low ? "low" : "high"), [low, setResolvedQuality]);
+  // Graphics built into the processor keep the materials and shadows, without the costly full-screen passes.
+  const lite = !low && quality === "auto" && detected.integrated;
+  useEffect(() => setResolvedQuality(low ? "low" : lite ? "balanced" : "high"), [low, lite, setResolvedQuality]);
   // Antialiasing and the backend are fixed when a canvas starts, so changing them needs a new one.
   return (
     <Surface
-      key={`${low}:${forceWebGL}`}
+      key={`${low}:${lite}:${forceWebGL}`}
       low={low}
+      lite={lite}
       forceWebGL={forceWebGL}
       onTooSlow={() => setTooSlow(true)}
       onLost={() => forceWebGL ? onUnavailable() : setForceWebGL(true)}
@@ -79,19 +82,20 @@ export default function Scene3D({ onUnavailable }: { onUnavailable: () => void }
   );
 }
 
-function Surface({ low, forceWebGL, onTooSlow, onLost, onUnavailable }: {
+function Surface({ low, lite, forceWebGL, onTooSlow, onLost, onUnavailable }: {
   low: boolean;
+  lite: boolean;
   forceWebGL: boolean;
   onTooSlow: () => void;
   onLost: () => void;
   onUnavailable: () => void;
 }) {
   const setRendererBackend = useStore((s) => s.setRendererBackend);
-  const maxDpr = low ? 1 : Math.min(window.devicePixelRatio || 1, 1.75);
+  const maxDpr = low || lite ? Math.min(window.devicePixelRatio || 1, 1) : Math.min(window.devicePixelRatio || 1, 1.75);
   const [dpr, setDpr] = useState(maxDpr);
   const [ready, setReady] = useState(false);
   const [settled, setSettled] = useState(false);
-  const [level, setLevel] = useState(ALL_EFFECTS);
+  const [level, setLevel] = useState(lite ? 1 : ALL_EFFECTS);
   const [animated, setAnimated] = useState(false);
   const steps = useRef(0);
   const current = useRef<ReturnType<typeof createRenderer> | null>(null);
@@ -132,8 +136,8 @@ function Surface({ low, forceWebGL, onTooSlow, onLost, onUnavailable }: {
       <Canvas
         shadows={!low}
         dpr={dpr}
-        // Idle scenes draw nothing; water, dragging and placing draw every frame.
-        frameloop={!ready ? "never" : animated ? "always" : "demand"}
+        // Idle scenes draw nothing; water, dragging and placing are kept moving by Ticker.
+        frameloop={ready ? "demand" : "never"}
         camera={{ position: [9, 8, 11], fov: 42, near: .1, far: 250 }}
         gl={start}
         onCreated={({ gl }) => {
@@ -148,6 +152,7 @@ function Surface({ low, forceWebGL, onTooSlow, onLost, onUnavailable }: {
         {ready && (
           <>
             <Redraw />
+            {animated && <Ticker />}
             <PerfProbe
               dpr={dpr}
               onSlow={() => {
@@ -162,16 +167,33 @@ function Surface({ low, forceWebGL, onTooSlow, onLost, onUnavailable }: {
               // Give resolution back only if it was not taken away repeatedly.
               onFast={() => steps.current < 2 && setDpr((d) => Math.min(maxDpr, d + .25))}
             />
-            <StudioLight low={low} />
+            <StudioLight low={low} shadowMap={lite ? 1024 : 2048} />
             <Ground low={low} />
             <SceneContents low={low} onAnimated={setAnimated} />
-            {settled && <Suspense fallback={null}><Effects level={level} /></Suspense>}
+            {settled && <Suspense fallback={null}><Effects level={level} glow={!lite} /></Suspense>}
           </>
         )}
       </Canvas>
       {!ready && <div className="scene-loading">Preparing network view…</div>}
     </>
   );
+}
+
+/** Draws moving water at up to 60 pictures a second: a 144 Hz screen would otherwise more than double the work. */
+function Ticker() {
+  // Draws right away: asking for a redraw instead would wait for the next frame and halve the rate at 60 Hz.
+  const advance = useThree((s) => s.advance);
+  useEffect(() => {
+    let last = 0;
+    let frame = requestAnimationFrame(function tick(now) {
+      frame = requestAnimationFrame(tick);
+      if (now - last < 1000 / 60 - 2) return;
+      last = now;
+      advance(now);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [advance]);
+  return null;
 }
 
 /** Pipelines compile in the background, so a few more frames are needed after a change. */

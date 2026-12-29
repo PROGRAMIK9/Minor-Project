@@ -8,6 +8,7 @@ const HELP: [string, string][] = [
   ["Scroll or pinch", "Zoom. While placing: nearer or farther"],
   ["Right-drag", "Slide the view"],
   ["Click a part", "Select it. Drag to move it"],
+  ["Drag near an open end", "Snaps into place and connects"],
   ["Arrow keys, W, S", "Nudge the selected part"],
   ["X, Y, Z", "Move along one axis only"],
   ["Q or E", "Rotate a quarter turn"],
@@ -33,6 +34,7 @@ function SyncState() {
 export function TopBar() {
   const projectName = useStore((s) => s.projectName);
   const projectId = useStore((s) => s.projectId);
+  const offline = useStore((s) => s.apiStatus === "error");
   const running = useStore((s) => s.running);
   const empty = useStore((s) => s.components.length === 0);
   return (
@@ -41,7 +43,7 @@ export function TopBar() {
         <span className="brand-mark"><Droplets size={18} aria-hidden="true" /></span>
         <strong>PipeLab</strong>
       </div>
-      <h1 className="project-name" title={projectName}>{projectName || "Loading project"}</h1>
+      <h1 className="project-name" title={projectName}>{projectName || (offline ? "No project open" : "Loading project")}</h1>
       <SyncState />
       <div className="topbar-actions">
         <Popover label="Controls and shortcuts" title="Controls" icon={<CircleHelp size={18} />}>

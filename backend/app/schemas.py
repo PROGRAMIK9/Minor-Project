@@ -6,15 +6,15 @@ Vec3 = Annotated[list[FiniteFloat], Field(min_length=3, max_length=3)]
 class Port(BaseModel):
     id: str
     direction: Literal['input', 'output', 'bidirectional'] = 'bidirectional'
-    position: list[float] = [0, 0, 0]
-    vector: list[float] = [1, 0, 0]
+    position: Vec3 = [0, 0, 0]
+    vector: Vec3 = [1, 0, 0]
     diameter: float = 0.25
 
 class ComponentCreate(BaseModel):
     id: str | None = None
     type: str
     name: str
-    position: list[float]
+    position: Vec3
     rotation: float = 0
     material: str = 'PVC'
     diameter: float = 0.25

@@ -106,7 +106,7 @@ export default function StaticNetwork() {
               <path
                 d={`M ${scale / 2} 0 L 0 0 0 ${scale / 2}`}
                 fill="none"
-                stroke="#3b6791"
+                stroke="#3a4250"
                 strokeWidth="1"
               />
             </pattern>
@@ -141,7 +141,7 @@ export default function StaticNetwork() {
                   y1={p1.y}
                   x2={p2.x}
                   y2={p2.y}
-                  stroke="#0d2942"
+                  stroke="#1f242c"
                   strokeWidth="19"
                   strokeLinecap="round"
                 />
@@ -188,8 +188,8 @@ export default function StaticNetwork() {
               >
                 <circle
                   r={isSelected ? 27 : 23}
-                  fill={isSelected ? "#ffc62933" : "#0d2942"}
-                  stroke={isSelected ? "#ffc629" : color}
+                  fill={isSelected ? "#2f6df633" : "#1f242c"}
+                  stroke={isSelected ? "#6ea8ff" : color}
                   strokeWidth={isSelected ? 3 : 2}
                 />
                 <circle r="15" fill={color} opacity=".2" stroke={color} />

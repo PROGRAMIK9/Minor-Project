@@ -4,12 +4,12 @@ import { Billboard, Html, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { catalog } from "../domain/catalog";
 import {
-  componentEuler, isConnectablePort, portDirection, snapPlacement, worldPort,
+  componentEuler, isConnectablePort, isSealed, portDirection, sealedConnections, dropPart, snapPlacement, worldPort,
 } from "../domain/placement";
 import type { PlacementProbe } from "../domain/placement";
 import { variantFor } from "../domain/materials";
 import type { ComponentEntity, ComponentType, Connection, Vec3 } from "../domain/types";
-import { useStore } from "../state/stores";
+import { newPart, useStore } from "../state/stores";
 import { waterEntries } from "./flow";
 import { dashMaterial, FLOOR, flatMaterial, MARK, snapMaterial, trimMaterial } from "./materials";
 import { builtInPieces, useModel } from "./models";
@@ -19,11 +19,12 @@ import { touchShadows } from "./shadows";
 import { ContactShadow } from "./Stage";
 import { throttledWrite } from "./throttle";
 import { WaterJet } from "./Water";
+import { Debris } from "./Burst";
+import { burstOpening } from "../domain/burst";
 
 type Controls = THREE.EventDispatcher & { target: THREE.Vector3; enabled: boolean; update: () => void };
 const vec = (v: THREE.Vector3): Vec3 => [v.x, v.y, v.z];
 const UP = new THREE.Vector3(0, 1, 0);
-const DOWN: Vec3 = [0, -1, 0];
 /** Height in pixels to keep clear for the toolbar when framing the network. */
 const TOOLBAR = 70;
 /** Condition in percent below which a part gets a tag in the scene. */
@@ -122,6 +123,14 @@ function useFraming(components: ComponentEntity[]) {
   });
 }
 
+/** Parts of the preview get fixed names, so they are not rebuilt on every pointer move. */
+const previewMaker = {
+  elbow: (pose: { position: Vec3; rotation3: Vec3 }, edge: Connection): ComponentEntity => ({
+    ...newPart("curved-pipe", pose), id: `preview:${edge.id}`,
+  }),
+  id: (edge?: Connection, half?: string) => `preview:${edge?.id ?? ""}:${half ?? ""}`,
+};
+
 type Drag = { id: string; position: Vec3; moved: boolean };
 
 /**
@@ -196,6 +205,7 @@ function useDrag() {
       window.removeEventListener("blur", finish);
       // The last position goes out before remote updates are let in again.
       writer.finish();
+      if (last) useStore.getState().drop(id, last, vec(camera.position));
       setInteracting(null);
       if (controls) controls.enabled = true;
       setDrag(null);
@@ -232,12 +242,12 @@ const Joint = memo(function Joint({ a, b, edge, exploded, wet, low }: {
   const delta = to.clone().sub(from);
   const gap = delta.length();
   const middle = from.clone().add(to).multiplyScalar(.5);
-  const aligned = !exploded && gap <= .2;
+  const aligned = !exploded && isSealed(edge, a, b);
   const k = Math.max(variantFor(a.diameter).scale, variantFor(b.diameter).scale);
   const outward = pa ? portDirection(a.type, pa).applyEuler(componentEuler(a)) : X.clone();
   const facing = new THREE.Quaternion().setFromUnitVectors(X, aligned ? outward : X);
   const lead = new THREE.Quaternion().setFromUnitVectors(UP, gap > 1e-6 ? delta.clone().normalize() : UP);
-  const color = exploded ? "#a9c6e0" : "#ff9a4d";
+  const color = exploded ? "#aab6c6" : "#ff9a4d";
   return (
     <>
       <group
@@ -263,8 +273,8 @@ const Joint = memo(function Joint({ a, b, edge, exploded, wet, low }: {
           </group>
         )}
       </group>
-      {wet && !aligned && (a.flow > 0 || b.flow > 0) && (
-        <WaterJet position={vec(middle)} direction={DOWN} kind="leak" pressure={8} low={low} quiet />
+      {!aligned && !exploded && gap < .3 && (
+        <mesh position={middle} geometry={dot} material={flatMaterial(color, 1, true)} scale={.12} raycast={noRaycast} renderOrder={9} />
       )}
     </>
   );
@@ -278,7 +288,7 @@ const PortMarkers = memo(function PortMarkers({ component: c, used, active }: { 
           key={p.id}
           position={p.position}
           geometry={dot}
-          material={flatMaterial(active ? MARK : "#8fc1ee", active ? 1 : .8, active)}
+          material={flatMaterial(active ? MARK : "#aebbcd", active ? 1 : .8, active)}
           scale={active ? .085 : .06}
           raycast={noRaycast}
           renderOrder={active ? 9 : 0}
@@ -337,7 +347,7 @@ export function SceneContents({ low, onAnimated }: { low: boolean; onAnimated: (
   const leaks = useStore((s) => s.leaks);
   const placing = useStore((s) => s.placing);
   const selected = useStore((s) => s.selected);
-  const connections = useStore((s) => s.connections);
+  const storedConnections = useStore((s) => s.connections);
   const connectionMode = useStore((s) => s.connectionMode);
   const activeCustom = useStore((s) => s.activeCustom);
   const rotation3 = useStore((s) => s.placementRotation3);
@@ -354,11 +364,16 @@ export function SceneContents({ low, onAnimated }: { low: boolean; onAnimated: (
   const k = useExplodeFactor();
   const exploded = k > .01;
 
-  // The dragged part follows the pointer without waiting for the store.
-  const live = useMemo(
-    () => drag?.moved ? stored.map((c) => c.id === drag.id ? { ...c, position: drag.position } : c) : stored,
-    [stored, drag],
-  );
+  // While a part is dragged, the scene shows exactly what letting go would do: near an open end it
+  // jumps into place, with an elbow at a corner. Nothing is saved until then.
+  const magnet = useMemo(() => {
+    const part = drag?.moved ? stored.find((c) => c.id === drag.id) : undefined;
+    return part
+      ? dropPart({ ...part, position: drag!.position }, stored, storedConnections, previewMaker, vec(camera.position))
+      : null;
+  }, [drag, stored, storedConnections, camera]);
+  const live = magnet?.components ?? stored;
+  const connections = magnet?.connections ?? storedConnections;
   // Exploded view: p' = p + s·k·(p − c), c = assembly centroid. Purely a view
   // transform; stored positions and connections are never changed.
   const components = useMemo(() => {
@@ -375,10 +390,10 @@ export function SceneContents({ low, onAnimated }: { low: boolean; onAnimated: (
   }, [live, exploded, k]);
   const byId = useMemo(() => new Map(components.map((c) => [c.id, c])), [components]);
   const used = useMemo(
-    () => new Set(connections.flatMap((c) => [`${c.fromComponent}:${c.fromPort}`, `${c.toComponent}:${c.toPort}`])),
-    [connections],
+    () => new Set(sealedConnections(live, connections).flatMap((c) => [`${c.fromComponent}:${c.fromPort}`, `${c.toComponent}:${c.toPort}`])),
+    [live, connections],
   );
-  const entries = useMemo(() => waterEntries(stored, connections), [stored, connections]);
+  const entries = useMemo(() => waterEntries(stored, storedConnections), [stored, storedConnections]);
   useFraming(components);
   const spread = useStore((s) => s.explode > 0);
   const wasSpread = useRef(spread);
@@ -559,7 +574,7 @@ export function SceneContents({ low, onAnimated }: { low: boolean; onAnimated: (
       return;
     }
     s.setSelected(c.id);
-    if (c.type !== "tap" && !exploded) begin(c.id, e);
+    if (!exploded) begin(c.id, e);
   };
 
   const ghost = useMemo(() => placing ? ghostFor(placing, activeCustom) : null, [placing, activeCustom]);
@@ -594,10 +609,11 @@ export function SceneContents({ low, onAnimated }: { low: boolean; onAnimated: (
                 component={c}
                 highlight={isSelected ? "selected" : hovered === c.id && !placing && !drag ? "hover" : null}
               />
-              {wet && c.flow > 0 && entry && <PartFlow component={c} entry={entry} />}
-              {!exploded && <PortMarkers component={c} used={used} active={Boolean(placing) || connectionMode} />}
+              {wet && c.flow > 0 && entry && c.status !== "failed" && <PartFlow component={c} entry={entry} />}
+              {!exploded && <PortMarkers component={c} used={used} active={Boolean(placing) || connectionMode || Boolean(drag?.moved)} />}
             </group>
             <ContactShadow component={c} />
+            {c.burst && !exploded && <Debris component={c} flying={wet} />}
             {/* The inspector shows the condition too; here it matters only once the part is worn. */}
             {!exploded && isSelected && !placing && (health < WORN || c.type === "tap") && (
               <Html zIndexRange={[4, 0]} center position={[c.position[0], c.position[1] + 1.15, c.position[2]]} style={{ pointerEvents: "none" }}>
@@ -639,15 +655,18 @@ export function SceneContents({ low, onAnimated }: { low: boolean; onAnimated: (
         const c = byId.get(leak.component_id);
         const port = c?.ports.find((p) => p.id === leak.port_id);
         const outlet = leak.kind === "outlet";
+        const opening = c && leak.kind === "break" ? burstOpening(c) : null;
         const direction: Vec3 = outlet
           ? [0, -1, 0]
+          : c && opening
+          ? vec(new THREE.Vector3(...opening.direction).applyEuler(componentEuler(c)))
           : c && port
           ? vec(portDirection(c.type, port).applyEuler(componentEuler(c)))
           : [0, 1, 0];
         return (
           <WaterJet
             key={`${leak.component_id}-${leak.port_id}`}
-            position={leak.position}
+            position={c && opening ? vec(new THREE.Vector3(...opening.at).applyEuler(componentEuler(c)).add(new THREE.Vector3(...c.position))) : leak.position}
             direction={direction}
             kind={outlet ? "outlet" : leak.kind === "break" ? "break" : "leak"}
             pressure={leak.pressure}
@@ -656,6 +675,11 @@ export function SceneContents({ low, onAnimated }: { low: boolean; onAnimated: (
         );
       })}
       {drag?.moved && <AxisGuide position={drag.position} />}
+      {magnet?.target && (
+        <Billboard position={magnet.target}>
+          <mesh geometry={square} material={snapMaterial(MARK)} scale={.95} raycast={noRaycast} renderOrder={10} />
+        </Billboard>
+      )}
       {ghost && snap && (
         <>
           <group position={snap.position} rotation={snap.rotation3}>
@@ -670,7 +694,7 @@ export function SceneContents({ low, onAnimated }: { low: boolean; onAnimated: (
             : (
               <mesh
                 geometry={square}
-                material={snapMaterial("#8fc1ee")}
+                material={snapMaterial("#aebbcd")}
                 position={[snap.position[0], FLOOR + .01, snap.position[2]]}
                 rotation={[-Math.PI / 2, 0, 0]}
                 scale={.8}

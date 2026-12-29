@@ -39,6 +39,8 @@ export interface ComponentEntity {
   opening: number;
   ports: PortDefinition[];
   status: Status;
+  /** Broken open by too much pressure, until it is replaced or the simulation stops. */
+  burst?: boolean;
   pressure: number;
   flow: number;
   fluid?: string;

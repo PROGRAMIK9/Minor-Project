@@ -22,6 +22,8 @@ export function readDiagnosis(diagnostic: Diagnostic) {
   };
 }
 
+export const stateLabel = (part: ComponentEntity) => part.burst ? "Burst" : STATUS_LABEL[part.status];
+
 export const canToggle = (part: ComponentEntity) => part.type === "valve" || part.type === "tap";
 
 export const frameScene = () => window.dispatchEvent(new CustomEvent("pipelab:frame-scene"));
@@ -59,6 +61,19 @@ export function askToReset() {
 }
 
 export function askToReplace(part: ComponentEntity) {
+  if (part.burst) {
+    const { pressure, replace } = useStore.getState();
+    const done = () => useUi.getState().notify(`${part.name} replaced`);
+    if (part.pressure <= part.maxPressure) return void replace(part.id).then(done);
+    // The same part would burst again at once.
+    const safe = Math.floor(part.maxPressure * .75 / 5) * 5;
+    return useUi.getState().confirm({
+      title: `Replace ${part.name}?`,
+      body: `A new one would burst again at ${pressure} PSI, so the source pressure is lowered to ${safe} PSI as well. To keep the pressure, pick a stronger material for this part instead.`,
+      action: "Replace and lower pressure",
+      onConfirm: () => void replace(part.id, safe).then(done),
+    });
+  }
   useUi.getState().confirm({
     title: `Replace ${part.name}?`,
     body: "The failed part is removed, then you place a new one at the open pipe end.",

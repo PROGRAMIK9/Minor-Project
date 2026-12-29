@@ -9,14 +9,23 @@ import type {
   Vec3,
 } from "../domain/types";
 import {
+  attachPort,
+  cornerPose,
   depthFromSource,
   isConnectablePort,
+  isCorner,
+  portOutward,
+  portsSeal,
   repairTapOutlets,
   worldPort as portWorld,
   realignFrom,
+  sealedConnections,
+  corneredEdges,
+  dropPart,
+  insertElbows,
   snapPlacement,
 } from "../domain/placement";
-import type { PlacementProbe, PlacementSnap } from "../domain/placement";
+import type { PlacementProbe, PlacementSnap, Rebuilt } from "../domain/placement";
 import * as THREE from "../domain/vectors";
 import { projectApi } from "../services/api";
 import type {
@@ -98,10 +107,30 @@ const initial: ComponentEntity[] = [
     flow: 0,
   },
   {
+    id: "elbow-main",
+    type: "curved-pipe",
+    name: "Top Elbow",
+    ...cornerPose(catalog[1].ports[0], catalog[1].ports[1], new THREE.Vector3(-3.41, 3.35, 0),
+      new THREE.Vector3(0, 1, 0), new THREE.Vector3(-1, 0, 0)),
+    rotation: 0,
+    material: "PVC",
+    diameter: .25,
+    length: 1.2,
+    maxPressure: 70,
+    pressureLoss: 2,
+    flowResistance: 1,
+    open: true,
+    opening: 1,
+    ports: catalog[1].ports,
+    status: "normal",
+    pressure: 38,
+    flow: 0,
+  },
+  {
     id: "valve-main",
     type: "valve",
     name: "Ball Valve",
-    position: [-3.02, 3.35, 0],
+    position: [-2.4, 3.97, 0],
     rotation: 0,
     rotation3: [0, 0, 0],
     material: "Brass",
@@ -121,7 +150,7 @@ const initial: ComponentEntity[] = [
     id: "pipe-upper",
     type: "pipe",
     name: "Outlet Pipe",
-    position: [-1.63, 3.35, 0],
+    position: [-1.01, 3.97, 0],
     rotation: 0,
     rotation3: [0, 0, 0],
     material: "PVC",
@@ -141,7 +170,7 @@ const initial: ComponentEntity[] = [
     id: "tap-main",
     type: "tap",
     name: "Outlet",
-    position: [-.13, 3.35, 0],
+    position: [.49, 3.97, 0],
     rotation: 0,
     rotation3: [0, 0, 0],
     material: "Chrome",
@@ -170,6 +199,13 @@ const initialConnections: Connection[] = [
     id: "c2",
     fromComponent: "pipe-main",
     fromPort: "outlet",
+    toComponent: "elbow-main",
+    toPort: "inlet",
+  },
+  {
+    id: "c5",
+    fromComponent: "elbow-main",
+    fromPort: "outlet",
     toComponent: "valve-main",
     toPort: "inlet",
   },
@@ -188,6 +224,38 @@ const initialConnections: Connection[] = [
     toPort: "inlet",
   },
 ];
+export function newPart(
+  type: ComponentType,
+  pose: { position: Vec3; rotation3: Vec3 },
+  custom: CustomAsset | null = null,
+): ComponentEntity {
+  const def = catalog.find((c) => c.type === type)!;
+  return {
+    id: id(),
+    type,
+    name: custom?.name ?? def.name,
+    position: pose.position,
+    rotation: pose.rotation3[1],
+    rotation3: pose.rotation3,
+    material: custom?.material ?? String(def.properties.material),
+    diameter: Number(def.properties.diameter ?? .25),
+    length: Number(def.properties.length ?? 1),
+    maxPressure: custom?.maxPressure ?? Number(def.properties.maxPressure),
+    pressureLoss: type === "pipe" || type === "curved-pipe" || type === "custom" ? 2 : type === "valve" ? 1 : 0,
+    flowResistance: 1,
+    open: true,
+    opening: 1,
+    ports: def.ports,
+    status: "normal",
+    pressure: 0,
+    flow: 0,
+    fluid: "Fresh water",
+    ageDays: custom?.ageDays ?? 0,
+    health: 100,
+    lifeDays: 3650,
+    customAssetId: custom?.id,
+  };
+}
 /**
  * Apply a snap result for `component`: add its new edge, or splice it into an
  * existing edge, then push everything downstream so the joints line up.
@@ -268,6 +336,9 @@ type Store = {
     rotation3?: Vec3,
   ) => void;
   move: (id: string, position: Vec3) => void;
+  /** End of a drag: joins open ends within reach and drops joints that were pulled apart. */
+  /** Lets go of a dragged part; `eye` is the camera position. */
+  drop: (id: string, position: Vec3, eye?: Vec3) => void;
   rotate: (id: string, rotation: number) => void;
   setRotation3: (id: string, rotation: Vec3) => void;
   setMaterial: (id: string, material: string) => void;
@@ -277,9 +348,9 @@ type Store = {
   setExplode: (k: number) => void;
   quality: Quality;
   /** What "auto" resolved to on this device. */
-  resolvedQuality: "high" | "low";
+  resolvedQuality: "high" | "balanced" | "low";
   setQuality: (q: Quality) => void;
-  setResolvedQuality: (q: "high" | "low") => void;
+  setResolvedQuality: (q: "high" | "balanced" | "low") => void;
   perf: PerfStats;
   setPerf: (p: PerfStats) => void;
   /** Graphics API drawing the scene; null until it has started. */
@@ -293,6 +364,8 @@ type Store = {
   setConnectionMode: (enabled: boolean) => void;
   connectionMode: boolean;
   remove: (id: string) => void;
+  /** Swaps a burst part for a new one of the same kind in the same place. */
+  replace: (id: string, pressure?: number) => Promise<void>;
   setPressure: (p: number) => void;
   refreshSimulation: () => Promise<void>;
   runSimulation: () => Promise<void>;
@@ -313,10 +386,69 @@ const syncError = (set: (partial: Partial<Store>) => void, error: unknown) =>
       ? error.message
       : "Unable to reach PipeLab API",
   });
+/** New elbows. One that replaces a saved joint is named after it, so two open pages cannot add two. */
+const elbowMaker = {
+  elbow: (pose: { position: Vec3; rotation3: Vec3 }) => newPart("curved-pipe", pose),
+  id: () => id(),
+};
+const repairMaker = {
+  elbow: (pose: { position: Vec3; rotation3: Vec3 }, edge: Connection) => ({ ...newPart("curved-pipe", pose), id: `${edge.id}-elbow` }),
+  id: (edge?: Connection, half?: string) => edge ? `${edge.id}-${half}` : id(),
+};
+
+/** Sends a rebuilt network to the server: new parts first, because joints refer to them. */
+function saveRebuilt({ elbows, moved, added, removed }: Rebuilt, shared = false) {
+  const projectId = useStore.getState().projectId;
+  if (!projectId) return Promise.resolve();
+  return Promise.all(elbows.map((c) => createComponent(projectId, c))).then(() =>
+    Promise.all([
+      ...removed.map((edge) =>
+        removeConnection(projectId, edge.id).catch((error) => {
+          if (!shared) throw error;
+          scheduleRefetch();
+        })
+      ),
+      ...added.map((edge) => createConnection(projectId, edge)),
+      ...moved.map((c) => saveTransform(projectId, c)),
+    ])
+  ).then(() => useStore.getState().running ? useStore.getState().runSimulation() : undefined)
+    .catch((error) => syncError(useStore.setState, error));
+}
+
+/** Projects saved before elbows were added automatically can hold parts that meet at a bare corner. */
+function repairCorners() {
+  const { components, connections } = useStore.getState();
+  if (!corneredEdges(components, connections).length) return;
+  const result = insertElbows(components, connections, repairMaker);
+  useStore.setState({ components: result.components, connections: result.connections });
+  // Two pages opening the same project both try this; the slower one finds the old joint already gone.
+  void saveRebuilt(result, true);
+}
+
 let initializeInFlight = false;
 let ownSimulations = 0;
 let refetchTimer: ReturnType<typeof setTimeout> | undefined;
 let rerunTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Everything about a part that the simulation reads (backend/app/simulation.py): where its ports are
+ * and which way they face, whether water passes, and how much it withstands. Readings are left out,
+ * because they are the result: comparing them would make every run cause another one.
+ */
+const simulationInput = (c: ComponentEntity) => {
+  const round = (values: readonly number[]) => values.map((v) => Math.round(v * 1e5) / 1e5 + 0);
+  return JSON.stringify([
+    c.type, c.open, round(c.position), round(c.rotation3 ?? [0, c.rotation, 0]),
+    c.ports.map((p) => [p.id, round(p.position), round(p.vector ?? [])]),
+    c.maxPressure, c.flowResistance, c.fluid ?? "", c.ageDays ?? 0, Boolean(c.burst),
+  ]);
+};
+const networkInput = (s: Pick<Store, "components" | "connections" | "pressure">) =>
+  JSON.stringify([
+    s.pressure,
+    s.components.map((c) => c.id + simulationInput(c)).sort(),
+    s.connections.map((c) => [c.fromComponent, c.fromPort, c.toComponent, c.toPort].join()).sort(),
+  ]);
 
 /** Re-read the whole project, coalesced; retried when edits happen during the read. */
 function scheduleRefetch(delay = 80, attempt = 0) {
@@ -331,6 +463,7 @@ function scheduleRefetch(delay = 80, attempt = 0) {
         scheduleRefetch(150, attempt + 1);
         return;
       }
+      const before = networkInput(useStore.getState());
       useStore.setState((s) => {
         const merged = mergeProject(s, project);
         return {
@@ -340,6 +473,8 @@ function scheduleRefetch(delay = 80, attempt = 0) {
           apiError: null,
         };
       });
+      // Catches edits whose own event was missed or set aside.
+      if (networkInput(useStore.getState()) !== before) scheduleRerun();
     } catch (error) {
       syncError(useStore.setState, error);
     }
@@ -367,9 +502,7 @@ function applyEvent(event: ApiEvent) {
       bumpVersion();
       const before = useStore.getState().components.find((c) => c.id === incoming.id);
       set((s) => ({ components: mergeComponent(s.components, incoming) }));
-      const changed = !before || before.open !== incoming.open ||
-        before.position.some((v, i) => Math.abs(v - incoming.position[i]) > 1e-6);
-      if (changed) scheduleRerun();
+      if (!before || simulationInput(before) !== simulationInput(incoming)) scheduleRerun();
       return;
     }
     case "component_removed": {
@@ -473,7 +606,7 @@ function withReadings(current: ComponentEntity[], simulated: ComponentEntity[]) 
     components: current.map((c) => {
       const r = byId.get(c.id);
       return r
-        ? { ...c, pressure: r.pressure, flow: r.flow, status: r.status, health: r.health ?? c.health, lifeDays: r.lifeDays ?? c.lifeDays }
+        ? { ...c, pressure: r.pressure, flow: r.flow, status: r.status, burst: r.burst, health: r.health ?? c.health, lifeDays: r.lifeDays ?? c.lifeDays }
         : c;
     }),
   };
@@ -582,6 +715,7 @@ export const useStore = create<Store>((set, get) => ({
         apiError: null,
       });
       setReleaseHandler(() => scheduleRefetch());
+      repairCorners();
       projectApi.subscribe(
         project.id,
         applyEvent,
@@ -618,7 +752,6 @@ export const useStore = create<Store>((set, get) => ({
   selectCustomAsset: (asset) =>
     set({ activeCustom: asset, placing: "custom", selected: null, explode: 0 }),
   place: (type, position, rotation, rotation3) => {
-    const def = catalog.find((c) => c.type === type)!;
     const state = get();
     const custom = type === "custom" ? state.activeCustom : null;
     const orient = rotation3 ?? [0, rotation, 0];
@@ -629,36 +762,7 @@ export const useStore = create<Store>((set, get) => ({
       state.components,
       state.connections,
     );
-    const component: ComponentEntity = {
-      id: id(),
-      type,
-      name: custom?.name ?? def.name,
-      position: snap.position,
-      rotation: snap.rotation3[1],
-      rotation3: snap.rotation3,
-      material: custom?.material ?? String(def.properties.material),
-      diameter: Number(def.properties.diameter ?? .25),
-      length: Number(def.properties.length ?? 1),
-      maxPressure: custom?.maxPressure ?? Number(def.properties.maxPressure),
-      pressureLoss:
-        type === "pipe" || type === "curved-pipe" || type === "custom"
-          ? 2
-          : type === "valve"
-          ? 1
-          : 0,
-      flowResistance: 1,
-      open: true,
-      opening: 1,
-      ports: def.ports,
-      status: "normal",
-      pressure: 0,
-      flow: 0,
-      fluid: "Fresh water",
-      ageDays: custom?.ageDays ?? 0,
-      health: 100,
-      lifeDays: 3650,
-      customAssetId: custom?.id,
-    };
+    const component = newPart(type, snap, custom);
     const result = applySnap(
       component,
       snap,
@@ -703,6 +807,16 @@ export const useStore = create<Store>((set, get) => ({
       }).catch((error) => syncError(set, error));
     }
   },
+  drop: (componentId, position, eye) => {
+    const state = get();
+    const component = state.components.find((c) => c.id === componentId);
+    if (!component) return;
+    const result = dropPart({ ...component, position }, state.components, state.connections, elbowMaker, eye);
+    set({ components: result.components, connections: result.connections });
+    // The dragged part is always saved: the server may hold a position from halfway.
+    const part = result.components.find((c) => c.id === componentId)!;
+    saveRebuilt({ ...result, moved: [part, ...result.moved.filter((c) => c.id !== componentId)] });
+  },
   rotate: (componentId, rotation) => {
     const component = get().components.find((c) => c.id === componentId);
     if (!component) return;
@@ -736,6 +850,8 @@ export const useStore = create<Store>((set, get) => ({
     // Material drives both the look and the pressure rating (Barlow).
     const updated = {
       ...component,
+      // Another material or size means a new part.
+      burst: false,
       material,
       maxPressure: component.type === "tank"
         ? component.maxPressure
@@ -757,6 +873,7 @@ export const useStore = create<Store>((set, get) => ({
     if (!component || !variant || !hasVariants(component)) return;
     const updated = {
       ...component,
+      burst: false,
       diameter: variant.diameter,
       maxPressure: ratedPressure(component.material, variant.diameter),
       // Valves carry twice the resistance of plain bore at the same size.
@@ -889,62 +1006,43 @@ export const useStore = create<Store>((set, get) => ({
         return;
       }
     }
-    const byId = new Map(next.map((c) => [c.id, c]));
-    const adjacency = new Map(
-      next.map((c) => [c.id, [] as typeof state.connections]),
-    );
-    state.connections.forEach((edge) => {
-      adjacency.get(edge.fromComponent)?.push(edge);
-      adjacency.get(edge.toComponent)?.push(edge);
-    });
-    const root = next.find((c) => c.type === "tank") ?? next[0];
-    const visited = new Set([root.id]);
-    const queue = [root.id];
-    const worldPort = (component: ComponentEntity, portId: string) => {
-      const port = component.ports.find((p) => p.id === portId);
-      if (!port) return null;
-      const rotation = component.rotation3 ?? [0, component.rotation, 0];
-      const local = new THREE.Vector3(...port.position).applyEuler(
-        new THREE.Euler(...rotation),
+    // An end that meets another at a right angle needs an elbow between them.
+    const depth = depthFromSource(next, state.connections);
+    let connections = state.connections;
+    const elbows: ComponentEntity[] = [], removed: Connection[] = [], added: Connection[] = [];
+    for (const edge of state.connections) {
+      const forward = (depth.get(edge.fromComponent) ?? Infinity) <= (depth.get(edge.toComponent) ?? Infinity);
+      const up = next.find((c) => c.id === (forward ? edge.fromComponent : edge.toComponent));
+      const down = next.find((c) => c.id === (forward ? edge.toComponent : edge.fromComponent));
+      const upPort = up?.ports.find((p) => p.id === (forward ? edge.fromPort : edge.toPort));
+      const downPort = down?.ports.find((p) => p.id === (forward ? edge.toPort : edge.fromPort));
+      if (!up || !down || !upPort || !downPort) continue;
+      const out = portOutward(up, upPort), back = portOutward(down, downPort);
+      if (!isCorner(out, back)) continue;
+      const [near, far] = catalog.find((c) => c.type === "curved-pipe")!.ports;
+      const elbow = newPart("curved-pipe", cornerPose(near, far, portWorld(up, upPort), out, back));
+      elbows.push(elbow);
+      removed.push(edge);
+      added.push(
+        { id: id(), fromComponent: up.id, fromPort: upPort.id, toComponent: elbow.id, toPort: near.id },
+        { id: id(), fromComponent: elbow.id, fromPort: far.id, toComponent: down.id, toPort: downPort.id },
       );
-      return new THREE.Vector3(...component.position).add(local);
-    };
-    while (queue.length) {
-      const currentId = queue.shift()!;
-      const current = byId.get(currentId)!;
-      (adjacency.get(currentId) ?? []).forEach((edge) => {
-        const currentIsFrom = edge.fromComponent === currentId;
-        const neighborId = currentIsFrom
-          ? edge.toComponent
-          : edge.fromComponent;
-        if (visited.has(neighborId)) return;
-        const neighbor = byId.get(neighborId);
-        if (!neighbor) return;
-        const currentPort = worldPort(
-          current,
-          currentIsFrom ? edge.fromPort : edge.toPort,
-        );
-        const neighborPortId = currentIsFrom ? edge.toPort : edge.fromPort;
-        const neighborPort = neighbor.ports.find((p) =>
-          p.id === neighborPortId
-        );
-        if (currentPort && neighborPort) {
-          const rotation = neighbor.rotation3 ?? [0, neighbor.rotation, 0];
-          const local = new THREE.Vector3(...neighborPort.position).applyEuler(
-            new THREE.Euler(...rotation),
-          );
-          const position = currentPort.clone().sub(local);
-          neighbor.position = [position.x, position.y, position.z];
-        }
-        visited.add(neighborId);
-        queue.push(neighborId);
-      });
     }
-    set({ components: next });
+    next.push(...elbows);
+    if (removed.length) connections = [...connections.filter((edge) => !removed.includes(edge)), ...added];
+    const root = next.find((c) => c.type === "tank") ?? next[0];
+    const moved = realignFrom(root.id, next, connections);
+    set({ components: next, connections });
     if (state.projectId) {
-      void Promise.all(
-        next.map((c) => saveTransform(state.projectId!, c)),
-      ).catch((error) => syncError(set, error));
+      const projectId = state.projectId;
+      void Promise.all(elbows.map((c) => createComponent(projectId, c))).then(() =>
+        Promise.all([
+          ...removed.map((edge) => removeConnection(projectId, edge.id)),
+          ...added.map((edge) => createConnection(projectId, edge)),
+          ...next.filter((c) => moved.has(c.id) && !elbows.includes(c)).map((c) => saveTransform(projectId, c)),
+        ])
+      ).then(() => get().running ? get().runSimulation() : undefined)
+        .catch((error) => syncError(set, error));
     }
   },
   connect: (a, b) => {
@@ -1044,21 +1142,8 @@ export const useStore = create<Store>((set, get) => ({
     }
     if (!best) return;
     let moved: ComponentEntity | undefined;
-    if (moveRight) {
-      const position = worldPort(left, best.leftPort).sub(
-        new THREE.Vector3(...best.rightPort.position).applyEuler(
-          new THREE.Euler(...(right.rotation3 ?? [0, right.rotation, 0])),
-        ),
-      );
-      moved = { ...right, position: [position.x, position.y, position.z] };
-    } else if (moveLeft) {
-      const position = worldPort(right, best.rightPort).sub(
-        new THREE.Vector3(...best.leftPort.position).applyEuler(
-          new THREE.Euler(...(left.rotation3 ?? [0, left.rotation, 0])),
-        ),
-      );
-      moved = { ...left, position: [position.x, position.y, position.z] };
-    }
+    if (moveRight) moved = attachPort(right, best.rightPort, portWorld(left, best.leftPort), portOutward(left, best.leftPort));
+    else if (moveLeft) moved = attachPort(left, best.leftPort, portWorld(right, best.rightPort), portOutward(right, best.rightPort));
     const connection = {
       id: id(),
       fromComponent: a,
@@ -1110,6 +1195,25 @@ export const useStore = create<Store>((set, get) => ({
       );
     }
   },
+  replace: async (componentId, pressure) => {
+    const { components, projectId } = get();
+    const old = components.find((c) => c.id === componentId);
+    if (!old || !projectId) return;
+    const part: ComponentEntity = { ...old, burst: false, status: "normal", ageDays: 0, health: 100 };
+    set((s) => ({
+      components: s.components.map((c) => c.id === componentId ? part : c),
+      leaks: [],
+      diagnostic: readyDiagnostic,
+      pressure: pressure ?? s.pressure,
+    }));
+    try {
+      if (pressure !== undefined) await savePressure(projectId, pressure);
+      await saveComponent(projectId, part);
+      if (get().running) await get().runSimulation();
+    } catch (error) {
+      syncError(set, error);
+    }
+  },
   setPressure: (pressure) => {
     const wasRunning = get().running;
     set({
@@ -1137,7 +1241,11 @@ export const useStore = create<Store>((set, get) => ({
   },
   stopSimulation: () => {
     clearTimeout(rerunTimer);
-    set({ running: false, leaks: [], diagnostic: readyDiagnostic });
+    // The service mends burst parts as well, so the next run starts with whole ones.
+    set((s) => ({
+      running: false, leaks: [], diagnostic: readyDiagnostic,
+      components: s.components.map((c) => c.burst ? { ...c, burst: false, status: "normal" as const } : c),
+    }));
     const projectId = get().projectId;
     if (projectId) projectApi.send(projectId, "simulation_stopped", { reason: "user" });
   },

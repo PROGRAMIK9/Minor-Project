@@ -1,13 +1,15 @@
-import { useState } from "react";
-import { ArrowLeft, Link2, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ArrowLeft, Layers3, Link2, Trash2 } from "lucide-react";
 import {
   hasVariants, MATERIALS, normalizedDiameter, VARIANTS, variantFor,
 } from "../domain/materials";
+import { depthFromSource, sealedConnections } from "../domain/placement";
 import type { ComponentEntity, Vec3 } from "../domain/types";
 import { useStore } from "../state/stores";
-import { askToDelete, canToggle, STATUS_LABEL } from "./actions";
+import { askToDelete, canToggle, stateLabel } from "./actions";
 import { Choices, NumberField, Tabs } from "./controls";
 import { PartIcon } from "./PartIcon";
+import { useUi } from "./uiStore";
 
 type Tab = "setup" | "readings" | "position";
 const TABS: { value: Tab; label: string }[] = [
@@ -30,7 +32,23 @@ export function Inspector() {
 /** Shown when nothing is selected. It is also how a keyboard user selects a part. */
 function PartsInNetwork() {
   const components = useStore((s) => s.components);
+  const connections = useStore((s) => s.connections);
   const setSelected = useStore((s) => s.setSelected);
+  const align = useStore((s) => s.align);
+  const exploded = useStore((s) => s.explode > 0);
+  const notify = useUi((s) => s.notify);
+  // From the source outwards, like the load chart. Parts no water can reach come last.
+  const { parts, sealed, open } = useMemo(() => {
+    const joined = sealedConnections(components, connections);
+    const depth = depthFromSource(components, joined);
+    const place = (c: ComponentEntity) => depth.get(c.id) ?? Infinity;
+    const parts = [...components].sort((a, b) => place(a) === place(b) ? 0 : place(a) - place(b));
+    const used = new Set(joined.flatMap((c) => [`${c.fromComponent}/${c.fromPort}`, `${c.toComponent}/${c.toPort}`]));
+    // Water is meant to leave through a tap's outlet, so that end is not a loose one.
+    const open = components.flatMap((c) => c.ports.filter((p) => !(c.type === "tap" && p.id === "outlet") && !used.has(`${c.id}/${p.id}`)));
+    return { parts, sealed: joined.length, open: open.length };
+  }, [components, connections]);
+  const apart = connections.length - sealed;
   return (
     <>
       <div className="panel-head">
@@ -39,17 +57,36 @@ function PartsInNetwork() {
       </div>
       <p className="note">{components.length ? "Select a part here or in the scene to change it." : "No parts yet. Add one from the library."}</p>
       <ul className="network-list">
-        {components.map((c) => (
+        {parts.map((c) => (
           <li key={c.id}>
             <button type="button" onClick={() => setSelected(c.id)}>
-              <PartIcon type={c.type} size={22} />
-              <span>{c.name}</span>
+              <PartIcon type={c.type} size={20} />
+              <span><b>{c.name}</b><em>{c.material}{hasVariants(c) && `, ${variantFor(c.diameter).key}`}</em></span>
               {canToggle(c) && !c.open && <small>Closed</small>}
-              {c.status !== "normal" && <small className={c.status}>{STATUS_LABEL[c.status]}</small>}
+              {c.status !== "normal" && <small className={c.status}>{stateLabel(c)}</small>}
             </button>
           </li>
         ))}
       </ul>
+      {components.length > 0 && (
+        <div className="summary">
+          {apart > 0 && (
+            <div className="apart">
+              <p>{apart === 1 ? "One joint doesn't meet" : `${apart} joints don't meet`}, so no water gets through there.</p>
+              <button type="button" className="btn small" disabled={exploded} onClick={() => {
+                align();
+                notify("Connected parts lined up");
+              }}>
+                <Layers3 size={14} aria-hidden="true" />Line up joints
+              </button>
+            </div>
+          )}
+          <dl className="facts">
+            <div><dt>Joined</dt><dd>{sealed} <small>of {connections.length} {connections.length === 1 ? "joint" : "joints"}</small></dd></div>
+            <div><dt>Open ends</dt><dd>{open}</dd></div>
+          </dl>
+        </div>
+      )}
     </>
   );
 }
@@ -69,10 +106,10 @@ function PartDetails({ part }: { part: ComponentEntity }) {
         </button>
         <PartIcon type={part.type} />
         <div>
-          <h2>{part.name}</h2>
+          <h2 title={part.name}>{part.name}</h2>
           <p>{part.material}{hasVariants(part) && `, ${variantFor(part.diameter).key}`}</p>
         </div>
-        <span className={`status ${part.status}`}>{STATUS_LABEL[part.status]}</span>
+        <span className={`status ${part.status}`}>{stateLabel(part)}</span>
       </div>
       {description && <p className="note">{description}</p>}
       {canToggle(part) && (

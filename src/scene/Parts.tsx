@@ -6,7 +6,9 @@ import type { ComponentEntity, ComponentType, Vec3 } from "../domain/types";
 import { variantFor } from "../domain/materials";
 import { useStore } from "../state/stores";
 import { builtInPieces, elbowPath, useModel } from "./models";
-import { bodyMaterial, flowMaterial, ghostMaterial, MARK, MARK_SOFT, outlineMaterial, trimMaterial } from "./materials";
+import { bodyMaterial, flowMaterial, ghostMaterial, FLOOR, MARK, MARK_SOFT, outlineMaterial, trimMaterial } from "./materials";
+import { componentEuler } from "../domain/placement";
+import { TornBody } from "./Burst";
 import { solidLayers } from "./screen";
 import { touchShadows } from "./shadows";
 
@@ -20,8 +22,11 @@ const BODY_SLOT: Record<ComponentType, string> = {
   pipe: "PVC", "curved-pipe": "PVC", valve: "Brass", tap: "Chrome", tank: "Steel", custom: "Steel",
 };
 
+const ORIGIN: Vec3 = [0, 0, 0];
+
 type Look = { component: ComponentEntity; ghost: boolean; highlight: Highlight };
-type Motion = { rotation?: Vec3; scale?: Vec3 };
+/** `at` replaces the pivot, in the frame of the part. */
+type Motion = { rotation?: Vec3; scale?: Vec3; at?: Vec3 };
 
 /** Damps a moving part toward its pose; keeps drawing only while it moves. */
 function Moving({ pose, pivot, children }: { pose: Motion; pivot: THREE.Vector3; children: ReactNode }) {
@@ -42,16 +47,18 @@ function Moving({ pose, pivot, children }: { pose: Motion; pivot: THREE.Vector3;
     const [sx, sy, sz] = pose.scale ?? [1, 1, 1];
     group.rotation.set(settle(group.rotation.x, rx), settle(group.rotation.y, ry), settle(group.rotation.z, rz));
     group.scale.set(settle(group.scale.x, sx), settle(group.scale.y, sy), settle(group.scale.z, sz));
+    const [x, y, z] = pose.at ?? [pivot.x, pivot.y, pivot.z];
+    group.position.set(settle(group.position.x, x), settle(group.position.y, y), settle(group.position.z, z));
     if (busy) {
       touchShadows(200);
       invalidate();
     }
   });
-  return <group ref={ref} position={pivot}>{children}</group>;
+  return <group ref={ref}>{children}</group>;
 }
 
 function Model(
-  { name, look, position, scale = [1, 1, 1], turned = false, poses, fits }: {
+  { name, look, position = ORIGIN, scale = [1, 1, 1], turned = false, poses, fits }: {
     name: string;
     look: Look;
     position?: Vec3;
@@ -76,7 +83,7 @@ function Model(
           const material = ghost
             ? ghostMaterial()
             : p.slot === "PVC" || p.slot === BODY_SLOT[c.type]
-            ? bodyMaterial(c.material, c.status)
+            ? bodyMaterial(c.material, c.burst ? "normal" : c.status)
             : trimMaterial(p.slot);
           return (
             <group key={i}>
@@ -114,12 +121,12 @@ function Pipe({ look, k, from, to }: { look: Look; k: number; from: number; to: 
     <>
       <Model name="pipe_end" look={look} position={[from, 0, 0]} scale={[end, k, k]} />
       <Model name="pipe_end" look={look} position={[to, 0, 0]} scale={[end, k, k]} turned />
-      <Model
+      {look.component.burst && !look.ghost ? <TornBody component={look.component} from={from + .1 * end} to={to - .1 * end} /> : <Model
         name="pipe_middle"
         look={look}
         position={[(from + to) / 2, 0, 0]}
         scale={[Math.max(.001, span - .21 * end), k, k]}
-      />
+      />}
     </>
   );
 }
@@ -128,6 +135,14 @@ const elbowFile = (k: number) =>
   k < .8 ? "elbow_90_dn15" : k < .95 ? "elbow_90_dn20" : k < 1.1 ? "elbow_90" : k < 1.3 ? "elbow_90_dn32" : "elbow_90_dn40";
 
 const share = (value: number, limit: number) => THREE.MathUtils.clamp(value / Math.max(1, limit), 0, 1);
+
+/** A blown-off lever comes to rest on the floor beside the valve. */
+function leverOnFloor(c: ComponentEntity): Motion {
+  const turn = new THREE.Quaternion().setFromEuler(componentEuler(c)).invert();
+  const at = new THREE.Vector3(.35, FLOOR + .03 - c.position[1], .75).applyQuaternion(turn);
+  const flat = new THREE.Euler().setFromQuaternion(turn.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, .9, 0))));
+  return { at: [at.x, at.y, at.z], rotation: [flat.x, flat.y, flat.z] };
+}
 
 /** The visible shape of a component in its own frame. */
 export const PartShape = memo(function PartShape({ component: c, ghost = false, highlight = null }: {
@@ -147,9 +162,17 @@ export const PartShape = memo(function PartShape({ component: c, ghost = false, 
       return <Pipe look={look} k={k} from={Math.min(-.05, ...xs)} to={Math.max(.05, ...xs)} />;
     }
     case "curved-pipe":
-      return <Model name={elbowFile(k)} look={look} />;
+      return c.burst && !ghost
+        ? (
+          <>
+            <Model name="pipe_end" look={look} position={[-.62, 0, 0]} scale={[k, k, k]} />
+            <group position={[0, 0, -.62]} rotation-y={-Math.PI / 2}><Model name="pipe_end" look={look} scale={[k, k, k]} /></group>
+            <TornBody component={c} />
+          </>
+        )
+        : <Model name={elbowFile(k)} look={look} />;
     case "valve":
-      return <Model name="valve" look={look} scale={[1, k, k]} poses={{ valve_lever: lever }} fits={{ valve_lever: [k, k, k] }} />;
+      return <Model name="valve" look={look} scale={[1, k, k]} poses={{ valve_lever: c.burst && !ghost ? leverOnFloor(c) : lever }} fits={{ valve_lever: [k, k, k] }} />;
     case "tap":
       return <Model name="tap" look={look} poses={{ tap_handle: lever }} />;
     case "tank":
@@ -253,7 +276,7 @@ function tube(kind: "straight" | "elbow", radius: number, length: number) {
   return entry;
 }
 
-/** Arrow bands on pipes and elbows that travel away from the port where water enters. */
+/** Streaks of water on pipes and elbows that travel away from the port where water enters. */
 export const PartFlow = memo(function PartFlow({ component: c, entry }: { component: ComponentEntity; entry: string }) {
   if (c.type !== "pipe" && c.type !== "curved-pipe") return null;
   const glass = c.material === "Glass";

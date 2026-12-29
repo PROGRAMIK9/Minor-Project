@@ -81,12 +81,12 @@ function detail(surface: Surface, high: boolean) {
 }
 
 const key: N = uniform(KEY);
-/** Blue bounce from the stage along the silhouette, mostly from above and behind. */
+/** Cool light from the studio along the silhouette, mostly from above and behind. */
 const rim = (strength: N): N => {
   const facing = saturate(dot(normalView, positionViewDirection));
   const up = (cameraViewMatrix as N).transformDirection(vec3(0, 1, 0));
   const above = saturate(dot(normalView, up).mul(.5).add(.6));
-  return vec3(.22, .50, .95).mul(pow(facing.oneMinus(), 3.5)).mul(above).mul(strength);
+  return vec3(.46, .56, .70).mul(pow(facing.oneMinus(), 3.5)).mul(above).mul(strength);
 };
 
 /**
@@ -112,7 +112,7 @@ export function finishMaterial(
     metalness: fault ? Math.min(metalness, .35) : metalness,
     roughness: fault ? .45 : roughness,
     emissive: fault ?? "#000000",
-    emissiveIntensity: .3,
+    emissiveIntensity: .12,
     opacity,
     transparent: opacity < 1,
     depthWrite: opacity === 1,
@@ -124,7 +124,7 @@ export function finishMaterial(
   node.colorNode = (materialColor as N).mul(tint);
   node.roughnessNode = max((materialRoughness as N).add(rough), .045);
   if (height) node.normalNode = bump(height);
-  const extra = rim(uniform(metalness > .5 ? .34 : .26))
+  const extra = rim(uniform(fault ? .06 : metalness > .5 ? .34 : .2))
     .add(translucency().mul(uniform(surface === "moulded" && !fault ? 1 : 0)));
   node.outputNode = vec4(output.rgb.add(extra.mul(output.a)), output.a);
   // Darkens only the soft surrounding light, as creases do; the lamp still reaches them.

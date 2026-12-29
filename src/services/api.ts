@@ -28,6 +28,8 @@ const fromApi = (component: ApiComponent): ComponentEntity => ({
   flow: Number(component.flow ?? 0),
   status: component.status ?? 'normal',
   ...(component.properties ?? {}),
+  // The saved properties can be older than the result they came with.
+  burst: Boolean(component.burst),
 });
 /** Used for simulate responses and simulation_completed events alike. */
 const fromApiSimulation = ({ components, diagnostic, leaks }: ApiSimulation) => ({
@@ -56,7 +58,7 @@ const toApiConnection = (connection: Connection) => ({
 });
 const toApi = (component: ComponentEntity) => ({
   ...component,
-  properties: { rotation3: component.rotation3, fluid: component.fluid, ageDays: component.ageDays, health: component.health, lifeDays: component.lifeDays, customAssetId: component.customAssetId },
+  properties: { ...(component.burst ? { burst: true } : {}), rotation3: component.rotation3, fluid: component.fluid, ageDays: component.ageDays, health: component.health, lifeDays: component.lifeDays, customAssetId: component.customAssetId },
   max_pressure: component.maxPressure,
   pressure_loss: component.pressureLoss,
   flow_resistance: component.flowResistance,

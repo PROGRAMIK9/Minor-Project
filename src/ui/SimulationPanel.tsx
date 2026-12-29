@@ -1,9 +1,9 @@
 import { memo, useMemo, useRef, useState, useEffect } from "react";
 import { Minus, Plus, Wrench } from "lucide-react";
-import { depthFromSource } from "../domain/placement";
+import { depthFromSource, sealedConnections } from "../domain/placement";
 import type { ComponentEntity } from "../domain/types";
 import { useStore } from "../state/stores";
-import { askToReplace, readDiagnosis, STATUS_LABEL } from "./actions";
+import { askToReplace, readDiagnosis, stateLabel } from "./actions";
 import { NumberField } from "./controls";
 import { useUi } from "./uiStore";
 
@@ -17,7 +17,7 @@ export function SimulationPanel() {
   const connections = useStore((s) => s.connections);
   // From the source outwards, so the bars read in the order the water travels.
   const { line, loose } = useMemo(() => {
-    const depth = depthFromSource(components, connections);
+    const depth = depthFromSource(components, sealedConnections(components, connections));
     const line = components.filter((c) => depth.has(c.id))
       .sort((a, b) => depth.get(a.id)! - depth.get(b.id)!);
     return { line, loose: components.filter((c) => !depth.has(c.id)) };
@@ -41,28 +41,25 @@ const at = (psi: number, radius: number) => {
 };
 const arc = (from: number, to: number, radius: number) =>
   `M${at(from, radius)}A${radius} ${radius} 0 ${angle(to) - angle(from) > 180 ? 1 : 0} 1 ${at(to, radius)}`;
-const MARKS = Array.from({ length: 21 }, (_, i) => i * 10);
 
-/** An analogue gauge like the one on the bench. The red band starts at the weakest part's limit. */
+/** The pressure as an arc. The thin red line starts at the weakest part's limit. */
 const Dial = memo(function Dial({ value, limit }: { value: number; limit: number | null }) {
   return (
-    <svg className="dial" viewBox="0 0 120 120" width="120" height="120" aria-hidden="true">
-      <circle className="dial-rim" cx="60" cy="60" r="58" />
-      <circle className="dial-face" cx="60" cy="60" r="53" />
-      {limit !== null && limit < MAX_PRESSURE && <path className="dial-danger" d={arc(limit, MAX_PRESSURE, 47)} />}
-      <path
-        className="dial-marks"
-        d={MARKS.map((psi) => `M${at(psi, 50)}L${at(psi, psi % 50 ? 46 : 42)}`).join("")}
-      />
-      {[0, 50, 100, 150, 200].map((psi) => {
-        const [x, y] = at(psi, 34).split(" ");
-        return <text key={psi} x={x} y={y}>{psi}</text>;
-      })}
-      <text className="dial-unit" x="60" y="86">PSI</text>
-      <g className="dial-needle" style={{ transform: `rotate(${angle(value)}deg)` }}>
-        <path d="M60 18L62.6 62H57.4Z" /><path d="M58 60h4v14h-4z" />
-      </g>
-      <circle className="dial-pin" cx="60" cy="60" r="5" />
+    <svg className={`dial ${limit !== null && value > limit ? "over" : ""}`} viewBox="0 0 120 120" width="120" height="120" aria-hidden="true">
+      <defs>
+        <linearGradient id="dial-water" x1="0" y1="1" x2="1" y2="0">
+          <stop offset="0" stopColor="#2f6df6" /><stop offset="1" stopColor="#5cc4ff" />
+        </linearGradient>
+      </defs>
+      <path className="dial-track" d={arc(0, MAX_PRESSURE, 47)} />
+      {value > 0 && (
+        <path className="dial-value" d={arc(0, MAX_PRESSURE, 47)} pathLength={MAX_PRESSURE} strokeDasharray={`${value} ${MAX_PRESSURE * 2}`} />
+      )}
+      {limit !== null && limit < MAX_PRESSURE && <path className="dial-danger" d={arc(limit, MAX_PRESSURE, 57)} />}
+      <text className="dial-number" x="60" y="68">{value}</text>
+      <text className="dial-unit" x="60" y="83">PSI</text>
+      <text x="27" y="109">0</text>
+      <text x="93" y="109">{MAX_PRESSURE}</text>
     </svg>
   );
 });
@@ -92,10 +89,7 @@ function Pressure({ weakest }: { weakest: ComponentEntity | null }) {
     <div className="pressure">
       <Dial value={shown} limit={weakest?.maxPressure ?? null} />
       <div className="pressure-controls">
-        <div className="pressure-head">
-          <h2>Source pressure</h2>
-          <output><b>{shown}</b> PSI</output>
-        </div>
+        <h2>Source pressure</h2>
         <input
           type="range"
           aria-label="Source pressure"
@@ -116,6 +110,7 @@ function Pressure({ weakest }: { weakest: ComponentEntity | null }) {
             <Plus size={16} />
           </button>
         </div>
+        {weakest && <p className="note">Weakest part holds {weakest.maxPressure} PSI</p>}
       </div>
     </div>
   );
@@ -128,6 +123,11 @@ function useVerdict(line: ComponentEntity[]) {
   const diagnostic = useStore((s) => s.diagnostic);
   const leaks = useStore((s) => s.leaks);
   const components = useStore((s) => s.components);
+  const connections = useStore((s) => s.connections);
+  const open = useMemo(
+    () => connections.length - sealedConnections(components, connections).length,
+    [components, connections],
+  );
   // The diagnosis can name a part that was deleted since.
   const { rootCause, affected } = readDiagnosis(diagnostic);
   const cause = rootCause ? components.find((c) => c.id === rootCause.id) : undefined;
@@ -136,10 +136,19 @@ function useVerdict(line: ComponentEntity[]) {
   const near = running ? line.filter((c) => c.status === "warning") : [];
   const results = `${diagnostic.message} ${diagnostic.recommendation}`;
 
-  if (cause) return { tone: "bad", title: `${cause.name} failed`, text: results, cause, others };
+  if (cause) return { tone: "bad", title: `${cause.name} ${cause.burst ? "burst" : "failed"}`, text: results, cause, others };
   if (rootCause && !cause) return { tone: "bad", title: "A failed part was removed", text: "Fit a new one to close the gap.", others };
   if (!components.length) return { tone: "", title: "Nothing to simulate", text: "Add parts to the network first.", others };
   if (!running) return { tone: "", title: "Not running", text: "Press Simulate to see how hard each part is working.", others };
+  // An open joint at the source leaks nothing, so no other case would mention it.
+  if (open) {
+    return {
+      tone: "wait",
+      title: open === 1 ? "1 joint is open" : `${open} joints are open`,
+      text: "Water stops there. Use Line up to join the parts; corners get an elbow.",
+      others,
+    };
+  }
   if (escaping) return { tone: "wait", title: `Water escaping in ${escaping} ${escaping === 1 ? "place" : "places"}`, text: results, others };
   if (near.length) {
     return {
@@ -165,7 +174,7 @@ function Loads({ line, loose }: { line: ComponentEntity[]; loose: ComponentEntit
           <h2>{verdict.title}</h2>
           <p title={verdict.text}>
             {verdict.text}
-            {verdict.others.length > 0 && ` Also affected: ${verdict.others.map((c) => c.name).join(", ")}.`}
+            {verdict.others.length > 0 && ` ${verdict.cause?.burst ? "No water reaches" : "Also affected"}: ${verdict.others.map((c) => c.name).join(", ")}.`}
           </p>
         </div>
         {verdict.cause && (
@@ -212,7 +221,7 @@ const LoadBar = memo(function LoadBar({ part, running, selected, loose = false, 
     : live
     ? `${Math.round(part.pressure)} of ${part.maxPressure}`
     : `Max ${part.maxPressure}`;
-  const state = live && part.status !== "normal" ? `, ${STATUS_LABEL[part.status]}` : "";
+  const state = live && part.status !== "normal" ? `, ${stateLabel(part)}` : "";
   return (
     <li>
       <button

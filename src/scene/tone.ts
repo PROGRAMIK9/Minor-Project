@@ -42,9 +42,9 @@ export const ink = (hex: string): N => {
   return vec3(r, g, b);
 };
 
-/** The page's blueprint blue, a little lighter toward the horizon. Display colour for a view direction. */
+/** The page's graphite, a little lighter toward the horizon. Display colour for a view direction. */
 export const stageColor = (direction: N): N =>
-  mix(ink("#1c4770"), ink("#2b6596"), exp(abs(direction.y).mul(-7)));
+  mix(ink("#1b1f26"), ink("#343d4a"), exp(abs(direction.y).mul(-7)));
 
 export const viewRay: N = normalize(positionWorld.sub(cameraPosition));
 

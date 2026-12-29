@@ -30,18 +30,18 @@ function studio() {
     mesh.scale.set(scale[0], scale[1], scale[2]);
     scene.add(mesh);
   };
-  add("#c5d0cc", .6, [0, 4, 0], [30, 16, 30], true); // room
-  add("#8c9692", .7, [0, -3.9, 0], [30, .2, 30]); // floor
+  add("#c3c8d0", .55, [0, 4, 0], [30, 16, 30], true); // room
+  add("#7f8794", .6, [0, -3.9, 0], [30, .2, 30]); // floor
   add("#ffffff", 7, [0, 11.5, 0], [12, .2, 9]); // overhead softbox
-  add("#fff3e2", 9, [13, 6, 6], [.2, 8, 7]); // warm key
+  add("#fff8ef", 8, [13, 6, 6], [.2, 8, 7]); // warm key
   add("#dcecff", 5, [-13, 5, 2], [.2, 9, 5]); // cool fill
   add("#ffffff", 6, [2, 6, -14], [16, 1.4, .2]); // rim strip
-  add("#26302d", 1, [-6, 3, 13], [4, 12, .2]); // dark flag: contrast in chrome
-  add("#26302d", 1, [9, 2, -13.5], [3, 10, .2]);
+  add("#23272e", 1, [-6, 3, 13], [4, 12, .2]); // dark flag: contrast in chrome
+  add("#23272e", 1, [9, 2, -13.5], [3, 10, .2]);
   return { scene, box };
 }
 
-export function StudioLight({ low }: { low: boolean }) {
+export function StudioLight({ low, shadowMap }: { low: boolean; shadowMap: number }) {
   const { gl, scene, invalidate } = useThree();
   const light = useRef<THREE.DirectionalLight>(null);
   const components = useStore((s) => s.components);
@@ -87,9 +87,9 @@ export function StudioLight({ low }: { low: boolean }) {
       layers={solidLayers}
       position={KEY.clone().multiplyScalar(16).toArray()}
       intensity={low ? 1.7 : 2.1}
-      color="#fff6ea"
+      color="#fffaf3"
       castShadow={!low}
-      shadow-mapSize={[2048, 2048]}
+      shadow-mapSize={[shadowMap, shadowMap]}
       shadow-camera-left={-14}
       shadow-camera-right={14}
       shadow-camera-top={14}
@@ -97,7 +97,7 @@ export function StudioLight({ low }: { low: boolean }) {
       shadow-camera-far={45}
       shadow-bias={-.0004}
       shadow-normalBias={.025}
-      shadow-radius={5}
+      shadow-radius={5 * shadowMap / 2048}
     />
   );
 }
@@ -115,7 +115,7 @@ export function Ground({ low }: { low: boolean }) {
       <mesh geometry={dome} material={backdropMaterial()} raycast={noRaycast} renderOrder={-10} frustumCulled={false} />
       {!low && (
         <mesh geometry={shaded} position={[0, FLOOR + .002, 0]} receiveShadow raycast={noRaycast} renderOrder={-2}>
-          <shadowMaterial transparent opacity={.5} color="#04111f" depthWrite={false} />
+          <shadowMaterial transparent opacity={.6} color="#06080b" depthWrite={false} />
         </mesh>
       )}
       <mesh geometry={ground} position={[0, FLOOR, 0]} material={floorMaterial()} layers={floorLayers} raycast={noRaycast} renderOrder={1} />

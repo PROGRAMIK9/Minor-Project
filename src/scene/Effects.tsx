@@ -16,11 +16,11 @@ const point = new THREE.Vector3();
 
 // three 0.180 keeps one compiled shader per material and forgets that the glow pass needs a
 // second output, so a material seen before would draw nothing there. Give that pass its own key.
-let glowing = false;
+let glowKey = false;
 for (const { prototype } of [THREE.Material, NodeMaterial]) {
   const { customProgramCacheKey } = prototype;
   prototype.customProgramCacheKey = function key(this: THREE.Material) {
-    return customProgramCacheKey.call(this) + (glowing ? ":glow" : "");
+    return customProgramCacheKey.call(this) + (glowKey ? ":glow" : "");
   };
 }
 
@@ -121,18 +121,18 @@ function glowPass(gl: WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera) 
       const target = gl.getRenderTarget(), outputs = gl.getMRT();
       gl.setRenderTarget(main.renderTarget);
       gl.setMRT(main.getMRT());
-      glowing = true;
+      glowKey = true;
       // Everything that depends on the target happens before this returns; only the waiting is left.
       const done = gl.compileAsync(scene, camera);
-      glowing = false;
+      glowKey = false;
       gl.setRenderTarget(target);
       gl.setMRT(outputs);
       return done;
     },
     render: () => {
-      glowing = true;
+      glowKey = true;
       post.render();
-      glowing = false;
+      glowKey = false;
     },
     dispose: () => {
       post.dispose();
@@ -147,13 +147,14 @@ function glowPass(gl: WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera) 
  * Level 3: glow, ambient occlusion and floor reflection. 2: no glow. 1: reflection only. 0: none.
  * Reflection and occlusion are redrawn only when the camera or a part moved.
  */
-export default function Effects({ level }: { level: number }) {
+export default function Effects({ level, glow: glowing }: { level: number; glow: boolean }) {
   const { gl, scene, camera, invalidate } = useThree();
   const renderer = gl as unknown as WebGPURenderer;
   const eye = camera as THREE.PerspectiveCamera;
   const mirror = useMemo(() => mirrorPass(), []);
   const creases = useMemo(() => occlusionPass(eye), [eye]);
-  const glow = useMemo(() => glowPass(renderer, scene, eye), [renderer, scene, eye]);
+  // Left out where it is never used: its pictures and second set of shaders take a lot of memory.
+  const glow = useMemo(() => glowing ? glowPass(renderer, scene, eye) : null, [glowing, renderer, scene, eye]);
   /** Highest level that may run yet. */
   const warm = useRef(0);
   const seen = useMemo(() => ({ view: new THREE.Matrix4(), size: new THREE.Vector2(), level: -1 }), []);
@@ -168,10 +169,11 @@ export default function Effects({ level }: { level: number }) {
       invalidate();
       if (warm.current < ALL_EFFECTS) window.setTimeout(begin, 220);
     };
-    glow.prepare().then(begin, begin);
+    if (glow) glow.prepare().then(begin, begin);
+    else begin();
     return () => {
       active = false;
-      glow.dispose();
+      glow?.dispose();
     };
   }, [glow, invalidate]);
   useEffect(() => {
@@ -200,7 +202,7 @@ export default function Effects({ level }: { level: number }) {
       reflectionOn.value = now >= 1 ? 1 : 0;
       occlusionOn.value = now >= 2 ? 1 : 0;
     }
-    if (now >= ALL_EFFECTS) glow.render();
+    if (glow && now >= ALL_EFFECTS) glow.render();
     else renderer.render(scene, eye);
   }, 1);
   return null;
