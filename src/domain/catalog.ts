@@ -2,7 +2,8 @@ import type { ComponentDefinition, ComponentType, PortDefinition } from './types
 const ports = (type: ComponentType): PortDefinition[] => {
   const p = (id: string, x: number, z = 0): PortDefinition => ({ id, direction: 'bidirectional', position: [x, 0, z], vector: [Math.sign(x), 0, Math.sign(z)], diameter: 0.25 });
   if (type === 'curved-pipe') return [p('inlet', -.62), p('outlet', 0, -.62)];
-  if (type === 'tank') return [p('inlet', .59, 1)];
+  // The mouth of the side nozzle, opening upwards. Keep in step with backend/app/tank_ports.py.
+  if (type === 'tank') return [{ ...p('inlet', .59), position: [.59, .25, 0], vector: [0, 1, 0] }];
   if (type === 'tap') return [p('inlet', -.5), p('outlet', .34, .23)];
   if (type === 'valve') return [p('inlet', -.39), p('outlet', .39)];
   return [p('inlet', -1), p('outlet', 1)];
